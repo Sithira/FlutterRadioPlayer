@@ -40,6 +40,7 @@ import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.resolveIconR
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.selectSource
 import java.io.IOException
 
+private val ARTWORK_SCHEMES = listOf("http://", "https://", "asset:///")
 private const val STUCK_BUFFERING_TIMEOUT_MS = 10 * 60_000
 private const val FOREGROUND_TIMEOUT_RESTORE_MS = 2_000L
 
@@ -343,7 +344,7 @@ public class PlaybackService : MediaLibraryService() {
 
     private fun mediaItem(entry: Entry): MediaItem {
         val source = entry.source
-        val artwork = source.artworkUri ?: source.artwork?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        val artwork = source.artworkUri ?: source.artwork?.takeIf { artwork -> ARTWORK_SCHEMES.any(artwork::startsWith) }
         return MediaItem.Builder()
             .setMediaId(entry.mediaId)
             .setUri(source.url)

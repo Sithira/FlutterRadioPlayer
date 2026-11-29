@@ -132,6 +132,23 @@ class PlaybackServiceRestoreTest {
     }
 
     @Test
+    fun restoredAssetAndWebArtworkReachTheSessionMetadata() {
+        val pictured = listOf(
+            RadioSourceInfo(url = "https://a.example/s", artwork = "asset:///flutter_assets/images/a.jpg"),
+            RadioSourceInfo(url = "https://b.example/s", artwork = "https://b.example/logo.png"),
+        )
+        RadioPlayer.setRestoreProvider(RadioPlayerRestoreProvider { RestoredPlayer(pictured, 0) })
+        startService()
+        val c = connect()
+        c.play()
+        idle()
+        assertEquals(
+            listOf("asset:///flutter_assets/images/a.jpg", "https://b.example/logo.png"),
+            (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaMetadata.artworkUri.toString() },
+        )
+    }
+
+    @Test
     fun aRemovedProviderRestoresNothing() {
         RadioPlayer.setRestoreProvider(RadioPlayerRestoreProvider { RestoredPlayer(stations, 0) })
         RadioPlayer.setRestoreProvider(null)
