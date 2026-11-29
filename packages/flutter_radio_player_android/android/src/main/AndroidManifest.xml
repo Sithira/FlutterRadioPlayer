@@ -15,6 +15,13 @@
             </intent-filter>
         </service>
 
+        <provider
+            android:name="me.sithiramunasinghe.flutter.flutter_radio_player.core.ArtworkProvider"
+            android:authorities="${applicationId}.flutter_radio_player.artwork"
+            android:enabled="true"
+            android:exported="true"
+            android:grantUriPermissions="false" />
+
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">

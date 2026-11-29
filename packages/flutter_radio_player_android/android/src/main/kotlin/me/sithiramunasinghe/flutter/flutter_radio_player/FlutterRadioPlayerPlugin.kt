@@ -110,7 +110,7 @@ class FlutterRadioPlayerPlugin : FlutterPlugin, RadioPlayerHostApi {
     }
 }
 
-private fun RadioPlayerSnapshot.toMessage() = RadioPlayerStateMessage(
+internal fun RadioPlayerSnapshot.toMessage() = RadioPlayerStateMessage(
     status = when (status) {
         PlaybackStatus.IDLE -> PlaybackStatusMessage.IDLE
         PlaybackStatus.LOADING -> PlaybackStatusMessage.LOADING

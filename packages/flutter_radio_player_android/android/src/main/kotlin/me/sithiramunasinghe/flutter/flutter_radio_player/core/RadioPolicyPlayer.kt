@@ -165,6 +165,15 @@ internal class RadioPolicyPlayer(
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> = Futures.immediateVoidFuture()
 
+    override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        val current = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        if (current.isEmpty() || current != mediaItems.map { it.mediaId }) {
+            return super.handleSetMediaItems(mediaItems, startIndex, startPositionMs)
+        }
+        if (startIndex != C.INDEX_UNSET && startIndex != player.currentMediaItemIndex) player.seekToDefaultPosition(startIndex)
+        return Futures.immediateVoidFuture()
+    }
+
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         if (mediaItemIndex != C.INDEX_UNSET && mediaItemIndex >= player.mediaItemCount) {
             return Futures.immediateVoidFuture()

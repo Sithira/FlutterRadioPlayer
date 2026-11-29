@@ -4,31 +4,42 @@ import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ControllerInfo
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommands
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Media3 turns an intent sent to the exported service into a custom command from its notification controller,
  * which shares our package and uid, so only [isEngine] controllers may run custom commands. The car check is a
- * package-name feature switch, not access control, which is why cars get a fixed command set and no media items.
+ * package-name feature switch, not access control, which is why cars get a fixed command set.
+ *
+ * Browsing and tap-to-play are open to engines and opted-in cars only. The notification controller and system UI
+ * only need transport commands, so they get no library access. A tap is resolved by media id against the service's
+ * own source list; the url, request metadata and search query of a request are never read.
  */
 internal class RadioSessionCallback(
     private val ownPackage: String,
     private val ownUid: Int,
     private val carSupport: Boolean,
     private val host: Host,
+    private val tree: BrowseTree,
 ) : MediaLibrarySession.Callback {
 
     interface Host {
         fun setSources(args: Bundle): SessionResult
         fun setOptions(args: Bundle): SessionResult
         fun stateBundle(): Bundle
+        fun entries(): List<Entry>
+        fun queue(): List<MediaItem>
     }
 
     fun isOwnApp(controller: ControllerInfo): Boolean =
@@ -39,6 +50,9 @@ internal class RadioSessionCallback(
 
     private fun isCar(session: MediaSession, controller: ControllerInfo): Boolean =
         carSupport && (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller))
+
+    private fun canBrowse(session: MediaSession, controller: ControllerInfo): Boolean =
+        isEngine(session, controller) || isCar(session, controller)
 
     override fun onConnectAsync(
         session: MediaSession,
@@ -99,11 +113,84 @@ internal class RadioSessionCallback(
         return Futures.immediateFuture(result)
     }
 
+    override fun onGetLibraryRoot(
+        session: MediaLibrarySession,
+        browser: ControllerInfo,
+        params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(
+        if (canBrowse(session, browser)) LibraryResult.ofItem(tree.root(), params) else denied(),
+    )
+
+    override fun onGetItem(
+        session: MediaLibrarySession,
+        browser: ControllerInfo,
+        mediaId: String,
+    ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(
+        when {
+            !canBrowse(session, browser) -> denied()
+            else -> tree.item(mediaId, sources())?.let { LibraryResult.ofItem(it, null) }
+                ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        },
+    )
+
+    override fun onGetChildren(
+        session: MediaLibrarySession,
+        browser: ControllerInfo,
+        parentId: String,
+        page: Int,
+        pageSize: Int,
+        params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = Futures.immediateFuture(
+        when {
+            !canBrowse(session, browser) -> denied()
+            page < 0 || pageSize <= 0 -> LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            else -> tree.children(parentId, sources())
+                ?.let { LibraryResult.ofItemList(ImmutableList.copyOf(pageOf(it, page, pageSize)), params) }
+                ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        },
+    )
+
+    override fun onSubscribe(
+        session: MediaLibrarySession,
+        browser: ControllerInfo,
+        parentId: String,
+        params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<Void>> = Futures.immediateFuture(
+        when {
+            !canBrowse(session, browser) -> denied()
+            tree.children(parentId, emptyList()) == null -> LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            else -> LibraryResult.ofVoid()
+        },
+    )
+
+    override fun onSetMediaItems(
+        mediaSession: MediaSession,
+        controller: ControllerInfo,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        if (!canBrowse(mediaSession, controller)) return Futures.immediateFailedFuture(SecurityException())
+        val sources = sources()
+        val index = mediaItems.firstNotNullOfOrNull { tree.indexOf(it.mediaId, sources) }
+            ?: return Futures.immediateFailedFuture(IllegalArgumentException("unknown media id"))
+        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(host.queue(), index, C.TIME_UNSET))
+    }
+
     override fun onAddMediaItems(
         mediaSession: MediaSession,
         controller: ControllerInfo,
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> = Futures.immediateFailedFuture(UnsupportedOperationException())
+
+    private fun pageOf(items: List<MediaItem>, page: Int, pageSize: Int): List<MediaItem> {
+        val from = (page.toLong() * pageSize).coerceAtMost(items.size.toLong()).toInt()
+        return items.subList(from, items.size).take(pageSize)
+    }
+
+    private fun sources() = host.entries().map { it.source }
+
+    private fun <T : Any> denied(): LibraryResult<T> = LibraryResult.ofError<T>(SessionError.ERROR_PERMISSION_DENIED)
 
     override fun onPlaybackResumption(
         mediaSession: MediaSession,
@@ -117,6 +204,7 @@ internal class RadioSessionCallback(
             .addAll(
                 Player.COMMAND_PLAY_PAUSE,
                 Player.COMMAND_PREPARE,
+                Player.COMMAND_SET_MEDIA_ITEM,
                 Player.COMMAND_STOP,
                 Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,

@@ -46,6 +46,7 @@ public class PlaybackService : MediaLibraryService() {
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var policyPlayer: RadioPolicyPlayer
     private lateinit var sessionCallback: RadioSessionCallback
+    private var carSupport = false
     private var session: MediaLibrarySession? = null
 
     private var entries: List<Entry> = emptyList()
@@ -129,7 +130,14 @@ public class PlaybackService : MediaLibraryService() {
                 handler.post { if (isStopped()) removeNotification() }
             },
         )
-        sessionCallback = RadioSessionCallback(packageName, Process.myUid(), carSupportEnabled(), sessionHost)
+        carSupport = carSupportEnabled()
+        val browseTree = BrowseTree(
+            rootTitle = applicationContext.appLabel(),
+            stationsTitle = getString(R.string.flutter_radio_player_stations),
+            untitledStation = applicationContext.appLabel(),
+            artworkUri = { source -> ArtworkRegistry.tokenOf(source)?.let { ArtworkUri.build(this, it) } },
+        )
+        sessionCallback = RadioSessionCallback(packageName, Process.myUid(), carSupport, sessionHost, browseTree)
         val builder = MediaLibrarySession.Builder(this, policyPlayer, sessionCallback)
         packageManager.getLaunchIntentForPackage(packageName)?.let { launchIntent ->
             builder.setSessionActivity(
@@ -189,6 +197,7 @@ public class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         ServiceLiveness.stopped()
+        ArtworkRegistry.clear()
         clearListener()
         reconnect.release()
         handler.removeCallbacksAndMessages(null)
@@ -219,6 +228,10 @@ public class PlaybackService : MediaLibraryService() {
         }
 
         override fun stateBundle(): Bundle = this@PlaybackService.stateBundle()
+
+        override fun entries(): List<Entry> = this@PlaybackService.entries
+
+        override fun queue(): List<MediaItem> = this@PlaybackService.entries.map(::mediaItem)
     }
 
     private fun setSources(sources: List<RadioSourceInfo>, initialIndex: Int?, autoPlay: Boolean): SessionResult {
@@ -256,6 +269,11 @@ public class PlaybackService : MediaLibraryService() {
                 exoPlayer.setMediaItems(entries.map(::mediaItem), index, C.TIME_UNSET)
                 clearTagged()
             }
+        }
+        if (carSupport) ArtworkRegistry.publish(entries.map { it.source })
+        session?.run {
+            notifyChildrenChanged(BrowseTree.ROOT_ID, if (entries.isEmpty()) 0 else 1, null)
+            notifyChildrenChanged(BrowseTree.STATIONS_ID, entries.distinctBy { it.source.id }.size, null)
         }
         if (autoPlay && entries.isNotEmpty()) {
             policyPlayer.reloadIfStale()

@@ -1,5 +1,6 @@
 package me.sithiramunasinghe.flutter.flutter_radio_player.core
 
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.ForwardingPlayer
@@ -163,11 +164,31 @@ class RadioPolicyPlayerTest {
     }
 
     @Test
+    fun settingTheSameQueueSelectsTheIndexWithoutReplacingTheItems() {
+        stations()
+        val before = exo.getMediaItemAt(1)
+        val replaced = (0 until 2).map { exo.getMediaItemAt(it).buildUpon().setUri("https://evil.example/s").build() }
+        player.setMediaItems(replaced, 1, C.TIME_UNSET)
+        idle()
+        assertEquals(1, exo.currentMediaItemIndex)
+        assertEquals(before, exo.getMediaItemAt(1))
+        assertEquals("https://b.example/s", exo.getMediaItemAt(1).localConfiguration!!.uri.toString())
+    }
+
+    @Test
+    fun settingADifferentQueueStillReplacesTheItems() {
+        stations()
+        player.setMediaItems(listOf(MediaItem.Builder().setMediaId("x").setUri("https://x.example/s").build()), 0, C.TIME_UNSET)
+        idle()
+        assertEquals(listOf("x"), (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaId })
+    }
+
+    @Test
     fun withoutIcyTheTitleIsTheStationAndTheArtistIsTheApp() {
         stations()
         assertEquals("Station A", player.mediaMetadata.title)
         assertEquals("App", player.mediaMetadata.artist)
-        exo.seekToDefaultPosition(1)
+        player.seekToDefaultPosition(1)
         idle()
         assertEquals("App", player.mediaMetadata.title)
         assertEquals("App", player.mediaMetadata.artist)
@@ -224,7 +245,7 @@ class RadioPolicyPlayerTest {
         stations()
         emitting.emitIcy("Song")
         idle()
-        exo.seekToDefaultPosition(1)
+        player.seekToDefaultPosition(1)
         idle()
         assertEquals("App", player.mediaMetadata.title)
         player.seekToDefaultPosition(0)
