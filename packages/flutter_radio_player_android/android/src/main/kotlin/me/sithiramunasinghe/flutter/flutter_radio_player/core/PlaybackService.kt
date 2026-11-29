@@ -129,7 +129,7 @@ public class PlaybackService : MediaLibraryService() {
                 handler.post { if (isStopped()) removeNotification() }
             },
         )
-        sessionCallback = RadioSessionCallback(packageName, Process.myUid(), sessionHost)
+        sessionCallback = RadioSessionCallback(packageName, Process.myUid(), carSupportEnabled(), sessionHost)
         val builder = MediaLibrarySession.Builder(this, policyPlayer, sessionCallback)
         packageManager.getLaunchIntentForPackage(packageName)?.let { launchIntent ->
             builder.setSessionActivity(
@@ -316,7 +316,7 @@ public class PlaybackService : MediaLibraryService() {
     private fun publish() {
         val session = session ?: return
         val extras = stateBundle()
-        session.connectedControllers.filter(sessionCallback::isTrusted).forEach { session.setSessionExtras(it, extras) }
+        session.connectedControllers.filter { sessionCallback.isEngine(session, it) }.forEach { session.setSessionExtras(it, extras) }
     }
 
     private val playerListener = object : Player.Listener {
