@@ -40,6 +40,7 @@ class IcyServer {
   Duration _startDelay = Duration.zero;
   bool _clockTitles = false;
   bool _chunked = false;
+  bool _stalled = false;
   bool _endNextTick = false;
   int? _finiteSeconds;
 
@@ -85,6 +86,9 @@ class IcyServer {
   /// Serves a finite file of [seconds] with a `Content-Length` instead of an
   /// endless stream; `null` goes back to the live stream.
   void setFinite(int? seconds) => _finiteSeconds = seconds;
+
+  /// While on, open streams keep their connection but send no bytes.
+  void stallStreams(bool enabled) => _stalled = enabled;
 
   /// Number of requests received so far.
   int get requestCount => _requests.length;
@@ -186,6 +190,10 @@ class IcyServer {
     );
 
     while (open && _streams.contains(socket)) {
+      if (_stalled) {
+        await Future<void>.delayed(_tick);
+        continue;
+      }
       final out = BytesBuilder(copy: false);
       var audioLeft = chunkBytes;
       while (audioLeft > 0) {

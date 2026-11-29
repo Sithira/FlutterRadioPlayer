@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -15,6 +16,13 @@ const _timeout = Duration(seconds: 30);
 const _quiet = Duration(seconds: 2);
 
 final player = FlutterRadioPlayer.instance;
+
+Object _iosUntil(String reason) =>
+    Platform.isIOS ? 'iOS native work pending, $reason' : false;
+
+final Object _androidOnly = Platform.isAndroid
+    ? false
+    : 'iOS interruptions are a manual checklist entry (FRP5-069)';
 late IcyServer server;
 
 List<RadioSource> _stations(int count) => [
@@ -450,16 +458,245 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
-  group('E3 cases', () {
-    const reason = 'E3: FRP5-078';
+  group('C1 status mapping', () {
+    test('loading then playing, a stall is loading, pause is paused', () async {
+      server.setStartDelay(const Duration(seconds: 2));
+      final seen = <RadioPlayerState>[];
+      final subscription = player.stateStream.listen(seen.add);
+      await player.setSources(_stations(1), autoPlay: true);
+      expect(player.state.status, PlaybackStatus.loading);
+      expect(player.state.isPlaying, isTrue);
+      await _audible();
+      server.setStartDelay(Duration.zero);
+      await subscription.cancel();
+      expect(seen.map((s) => s.status), contains(PlaybackStatus.loading));
+      expect(seen.where((s) => s.isPlaying), isNotEmpty);
+      for (final state in seen.where((s) => s.sources.isNotEmpty)) {
+        expect(state.isPlaying, isTrue, reason: '$state');
+      }
+
+      server.stallStreams(true);
+      final stalled = await _until((s) => s.status == PlaybackStatus.loading);
+      expect(stalled.isPlaying, isTrue);
+      server.stallStreams(false);
+      await _audible();
+
+      await player.pause();
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.isPlaying, isFalse);
+    });
+
+    test('playOrPause while loading pauses', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      server.stallStreams(true);
+      await _until((s) => s.status == PlaybackStatus.loading);
+      await player.playOrPause();
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.isPlaying, isFalse);
+      server.stallStreams(false);
+      await Future<void>.delayed(_quiet);
+      expect(player.state.status, PlaybackStatus.paused);
+    });
+  });
+
+  group('C6 nowPlaying', () {
     test(
-      'C1 status while stalling and playOrPause while loading',
-      () {},
-      skip: reason,
+      'ICY title, artist and song, cleared on switch and stop',
+      () async {
+        server.setTitle('Artist One - Song One');
+        await player.setSources(_stations(2), autoPlay: true);
+        expect(player.state.nowPlaying, isNull);
+        final first = await _until((s) => s.nowPlaying != null);
+        expect(first.nowPlaying!.title, 'Artist One - Song One');
+        expect(first.nowPlaying!.artist, 'Artist One');
+        expect(first.nowPlaying!.song, 'Song One');
+
+        server.setTitle('Plain Title');
+        final plain = await _until((s) => s.nowPlaying?.title == 'Plain Title');
+        expect(plain.nowPlaying!.artist, isNull);
+        expect(plain.nowPlaying!.song, isNull);
+
+        server.setTitle('');
+        await player.next();
+        expect(player.state.nowPlaying, isNull);
+        await Future<void>.delayed(_quiet);
+        expect(player.state.nowPlaying, isNull);
+
+        server.setTitle('Artist Two - Song Two');
+        await _until((s) => s.nowPlaying?.song == 'Song Two');
+        await player.stop();
+        expect(player.state.nowPlaying, isNull);
+        await Future<void>.delayed(_quiet);
+        expect(player.state.nowPlaying, isNull);
+      },
+      skip: _iosUntil('FRP5-063, FRP5-064: ICY title on the now-playing state'),
     );
-    test('C6 nowPlaying across switches, artist and song', () {}, skip: reason);
-    test('C8 errors, reconnect and invalidSource', () {}, skip: reason);
-    test('C9 interruptions and audio focus', () {}, skip: reason);
-    test('C13 live resume after a long pause', () {}, skip: reason);
+  });
+
+  group('C8 errors and reconnect', () {
+    const shortGiveUp = RadioPlayerOptions(
+      reconnect: ReconnectPolicy(giveUpAfter: Duration(seconds: 6)),
+    );
+
+    tearDown(() => player.setOptions(const RadioPlayerOptions()));
+
+    test('a 503 reconnects with error set and recovers', () async {
+      server.setStatus(503);
+      await player.setSources(_stations(1), autoPlay: true);
+      final retrying = await _until(
+        (s) => s.status == PlaybackStatus.loading && s.error != null,
+      );
+      expect(retrying.error?.code, RadioPlayerErrorCode.httpStatus);
+      expect(retrying.isPlaying, isTrue);
+      server.setStatus(200);
+      final recovered = await _until(
+        (s) => s.status == PlaybackStatus.playing && s.error == null,
+      );
+      expect(recovered.error, isNull);
+    }, skip: _iosUntil('FRP5-068: reconnect'));
+
+    test('giving up ends in error and play() recovers', () async {
+      await player.setOptions(shortGiveUp);
+      server.setStatus(503);
+      await player.setSources(_stations(1), autoPlay: true);
+      final failed = await _until((s) => s.status == PlaybackStatus.error);
+      expect(failed.error, isNotNull);
+      server.setStatus(200);
+      await player.play();
+      await _until(
+        (s) => s.status == PlaybackStatus.playing && s.error == null,
+      );
+    }, skip: _iosUntil('FRP5-068: reconnect and give-up'));
+
+    test('pause during a reconnect cancels it', () async {
+      server.setStatus(503);
+      await player.setSources(_stations(1), autoPlay: true);
+      await _until(
+        (s) => s.status == PlaybackStatus.loading && s.error != null,
+      );
+      await player.pause();
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+      await Future<void>.delayed(_quiet);
+      final requests = server.requestCount;
+      await Future<void>.delayed(const Duration(seconds: 6));
+      expect(server.requestCount, requests);
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+    }, skip: _iosUntil('FRP5-068: reconnect'));
+
+    test('a 404 is an error after a single request', () async {
+      server.setStatus(404);
+      await player.setSources(_stations(1), autoPlay: true);
+      final failed = await _until((s) => s.status == PlaybackStatus.error);
+      expect(failed.error?.code, RadioPlayerErrorCode.httpStatus);
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(server.requestCount, 1);
+      expect(player.state.status, PlaybackStatus.error);
+    }, skip: _iosUntil('FRP5-068: HTTP status classification'));
+
+    test('an invalid URL is invalidSource and the next source plays', () async {
+      await player.setSources([
+        const RadioSource(url: 'not a url', title: 'Bad'),
+        RadioSource(url: server.url('/good'), title: 'Good'),
+      ], autoPlay: true);
+      final failed = await _until((s) => s.status == PlaybackStatus.error);
+      expect(failed.error?.code, RadioPlayerErrorCode.invalidSource);
+      expect(server.requestCount, 0);
+      await player.next();
+      await player.play();
+      await _audible();
+      expect(player.state.currentIndex, 1);
+      expect(player.state.error, isNull);
+    }, skip: _iosUntil('FRP5-072: URL check'));
+  });
+
+  group('C9 audio focus', () {
+    Future<int?> loseFocus({required bool transient}) =>
+        _host.invokeMethod<int>('requestAudioFocus', transient);
+    Future<void> regainFocus() => _host.invokeMethod<void>('abandonAudioFocus');
+
+    tearDown(() async {
+      if (Platform.isAndroid) await regainFocus();
+    });
+
+    test('a transient loss pauses and playback returns with focus', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      expect(await loseFocus(transient: true), 1);
+      await _until((s) => s.status == PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+      await regainFocus();
+      await _audible();
+    }, skip: _androidOnly);
+
+    test('a transient loss never starts a paused player', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      await player.pause();
+      expect(await loseFocus(transient: true), 1);
+      await regainFocus();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(player.state.status, PlaybackStatus.paused);
+    }, skip: _androidOnly);
+
+    test('a permanent loss pauses and stays paused until play()', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      expect(await loseFocus(transient: false), 1);
+      await _until((s) => s.status == PlaybackStatus.paused);
+      await regainFocus();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+      await player.play();
+      await _audible();
+    }, skip: _androidOnly);
+  });
+
+  group('C13 live resume', () {
+    test('a short pause resumes without a new request', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      final requests = server.requestCount;
+      await player.pause();
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await player.play();
+      await _audible();
+      await Future<void>.delayed(_quiet);
+      expect(server.requestCount, requests);
+      expect(player.state.status, PlaybackStatus.playing);
+    });
+
+    test(
+      'a long pause reloads live, and a drop while paused is no error',
+      () async {
+        server.setClockTitles(true);
+        await player.setSources(_stations(1), autoPlay: true);
+        final startedAt = DateTime.now();
+        await _until((s) => s.nowPlaying?.title.startsWith('T+') ?? false);
+        final requests = server.requestCount;
+        await player.pause();
+        server.dropConnections();
+        await Future<void>.delayed(const Duration(seconds: 35));
+        expect(player.state.status, PlaybackStatus.paused);
+        expect(player.state.error, isNull);
+
+        await player.play();
+        final live = await _until(
+          (s) =>
+              s.status == PlaybackStatus.playing &&
+              server.requestCount > requests &&
+              (int.tryParse(s.nowPlaying?.title.substring(2) ?? '') ?? 0) > 30,
+        );
+        final behind =
+            DateTime.now().difference(startedAt).inSeconds -
+            int.parse(live.nowPlaying!.title.substring(2));
+        expect(behind, lessThan(15));
+      },
+      skip: _iosUntil('FRP5-075: reload after a long pause'),
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 }

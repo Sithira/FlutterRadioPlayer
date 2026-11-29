@@ -303,7 +303,8 @@ public class RadioPlayerClient(context: Context) {
         override val mediaItemCount: Int get() = c.mediaItemCount
         override fun mediaIdAt(index: Int): String = c.getMediaItemAt(index).mediaId
         override val currentIndex: Int get() = c.currentMediaItemIndex
-        override val playWhenReady: Boolean get() = c.playWhenReady
+        override val playWhenReady: Boolean
+            get() = c.playWhenReady && c.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
         override val isPlaying: Boolean get() = c.isPlaying
         override val volume: Float get() = c.volume
         override val isIdle: Boolean get() = c.playbackState == Player.STATE_IDLE
