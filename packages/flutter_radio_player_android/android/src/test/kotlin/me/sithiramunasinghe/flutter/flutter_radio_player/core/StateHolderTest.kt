@@ -30,7 +30,8 @@ class StateHolderTest {
         revision: Long = 1,
         nowPlaying: Tagged<String>? = null,
         error: Tagged<RadioPlayerError>? = null,
-    ) = ServiceState(revision, entries, RadioPlayerOptionsInfo(), nowPlaying, error)
+        reconnecting: Boolean = false,
+    ) = ServiceState(revision, entries, RadioPlayerOptionsInfo(), nowPlaying, error, reconnecting)
 
     @Test
     fun emptyPlayerIsIdleWithItsVolume() {
@@ -92,5 +93,24 @@ class StateHolderTest {
         holder.service = state(nowPlaying = Tagged("m1", "Next", 5), error = Tagged("m1", networkError, 6))
         assertEquals("Next", holder.snapshot(view)!!.nowPlayingTitle)
         assertEquals(networkError, holder.snapshot(view)!!.error)
+    }
+
+    @Test
+    fun reconnectingShowsLoadingWithTheErrorEvenWhileAudioStillPlays() {
+        val holder = StateHolder().apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
+        val view = FakeView(ids = listOf("m1", "m2"), playWhenReady = true, isPlaying = true)
+        val snapshot = holder.snapshot(view)!!
+        assertEquals(PlaybackStatus.LOADING, snapshot.status)
+        assertEquals(networkError, snapshot.error)
+    }
+
+    @Test
+    fun pauseHidesTheReconnectAtOnce() {
+        val holder = StateHolder().apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
+        val view = FakeView(ids = listOf("m1", "m2"), playWhenReady = false)
+        holder.clearErrorLocally()
+        val snapshot = holder.snapshot(view)!!
+        assertEquals(PlaybackStatus.PAUSED, snapshot.status)
+        assertNull(snapshot.error)
     }
 }

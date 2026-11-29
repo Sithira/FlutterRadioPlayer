@@ -34,7 +34,7 @@ internal class StateHolder {
         val status = statusOf(
             PlayerFacts(
                 hasSources = true,
-                reconnectPending = false,
+                reconnectPending = error != null && service?.reconnecting == true,
                 failed = error != null,
                 playRequested = view.playWhenReady,
                 rendering = view.isPlaying,

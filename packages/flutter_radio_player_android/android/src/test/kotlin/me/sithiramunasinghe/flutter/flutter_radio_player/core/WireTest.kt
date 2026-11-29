@@ -43,6 +43,7 @@ class WireTest {
             options = RadioPlayerOptionsInfo(wrapAround = false),
             nowPlaying = Tagged("frp-0", "Song", 3),
             error = Tagged("frp-1", error, 4),
+            reconnecting = true,
         )
         val decoded = Wire.serviceState(Wire.stateBundle(state))!!
         assertEquals(7, decoded.revision)
@@ -53,5 +54,6 @@ class WireTest {
         assertEquals(3, decoded.nowPlaying!!.seq)
         assertEquals(error, decoded.error!!.value)
         assertEquals("frp-1", decoded.error!!.mediaId)
+        assertEquals(true, decoded.reconnecting)
     }
 }

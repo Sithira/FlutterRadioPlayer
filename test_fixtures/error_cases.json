@@ -1,0 +1,36 @@
+{
+  "_schema": "Playback failure classification (5.0 plan rows 10 and 18, V16). `android` cases are synthetic: errorCode is a PlaybackException constant name, httpStatus builds an InvalidResponseCodeException cause, stuck builds a StuckPlayerException cause. `androidReal` cases run against a local server and assert the real exception chain; scenario is one of http-404, http-403, http-503, connection-refused, read-timeout, html-body. expectedCode is a RadioPlayerErrorCode name; retryable says whether the failure goes through reconnect (true) or is published as error at once (false).",
+  "android": [
+    {"name": "http 404", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 404, "expectedCode": "httpStatus", "retryable": false},
+    {"name": "http 403", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 403, "expectedCode": "httpStatus", "retryable": false},
+    {"name": "http 499", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 499, "expectedCode": "httpStatus", "retryable": false},
+    {"name": "http 500", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 500, "expectedCode": "httpStatus", "retryable": true},
+    {"name": "http 503", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 503, "expectedCode": "httpStatus", "retryable": true},
+    {"name": "http status unreadable", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "expectedCode": "httpStatus", "retryable": true},
+    {"name": "connection failed", "errorCode": "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", "expectedCode": "network", "retryable": true},
+    {"name": "connection timeout", "errorCode": "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT", "expectedCode": "timeout", "retryable": true},
+    {"name": "player timeout", "errorCode": "ERROR_CODE_TIMEOUT", "expectedCode": "timeout", "retryable": true},
+    {"name": "stuck player", "errorCode": "ERROR_CODE_TIMEOUT", "stuck": true, "expectedCode": "unknown", "retryable": true},
+    {"name": "behind live window", "errorCode": "ERROR_CODE_BEHIND_LIVE_WINDOW", "expectedCode": "unknown", "retryable": true},
+    {"name": "io unspecified", "errorCode": "ERROR_CODE_IO_UNSPECIFIED", "expectedCode": "unknown", "retryable": true},
+    {"name": "unspecified", "errorCode": "ERROR_CODE_UNSPECIFIED", "expectedCode": "unknown", "retryable": true},
+    {"name": "container unsupported", "errorCode": "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "container malformed", "errorCode": "ERROR_CODE_PARSING_CONTAINER_MALFORMED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "manifest malformed", "errorCode": "ERROR_CODE_PARSING_MANIFEST_MALFORMED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "manifest unsupported", "errorCode": "ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "invalid content type", "errorCode": "ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "decoder init failed", "errorCode": "ERROR_CODE_DECODER_INIT_FAILED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "decoding failed", "errorCode": "ERROR_CODE_DECODING_FAILED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "format unsupported", "errorCode": "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED", "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "file not found", "errorCode": "ERROR_CODE_IO_FILE_NOT_FOUND", "expectedCode": "invalidSource", "retryable": false},
+    {"name": "cleartext not permitted", "errorCode": "ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED", "expectedCode": "invalidSource", "retryable": false}
+  ],
+  "androidReal": [
+    {"scenario": "http-404", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 404, "expectedCode": "httpStatus", "retryable": false},
+    {"scenario": "http-403", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 403, "expectedCode": "httpStatus", "retryable": false},
+    {"scenario": "http-503", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 503, "expectedCode": "httpStatus", "retryable": true},
+    {"scenario": "connection-refused", "errorCode": "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", "expectedCode": "network", "retryable": true},
+    {"scenario": "read-timeout", "errorCode": "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT", "expectedCode": "timeout", "retryable": true},
+    {"scenario": "html-body", "errorCode": "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED", "expectedCode": "unsupportedFormat", "retryable": false}
+  ]
+}

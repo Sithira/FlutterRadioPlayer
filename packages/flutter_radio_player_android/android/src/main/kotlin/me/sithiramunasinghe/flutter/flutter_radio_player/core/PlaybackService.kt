@@ -3,6 +3,9 @@ package me.sithiramunasinghe.flutter.flutter_radio_player.core
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -14,7 +17,12 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
@@ -25,6 +33,10 @@ import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerErr
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerOptionsInfo
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.selectSource
+import java.io.IOException
+
+private const val STUCK_BUFFERING_TIMEOUT_MS = 10 * 60_000
+private const val FOREGROUND_TIMEOUT_RESTORE_MS = 2_000L
 
 @OptIn(UnstableApi::class)
 public class PlaybackService : MediaLibraryService() {
@@ -35,6 +47,7 @@ public class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
 
     private var entries: List<Entry> = emptyList()
+    @Volatile
     private var options = RadioPlayerOptionsInfo()
     private var revision = 0L
     private var nextMediaId = 0L
@@ -42,14 +55,62 @@ public class PlaybackService : MediaLibraryService() {
     private var nowPlaying: Tagged<String>? = null
     private var error: Tagged<RadioPlayerError>? = null
     private var currentMediaId: String? = null
+    private val reconnecting get() = reconnect.reconnecting
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val reconnect = ReconnectController(
+        player = { exoPlayer },
+        host = object : ReconnectController.Host {
+            override fun onReconnecting(error: RadioPlayerError) {
+                val mediaId = currentMediaId ?: return
+                this@PlaybackService.error = Tagged(mediaId, error, ++seq)
+                publish()
+            }
+
+            override fun onGaveUp(error: RadioPlayerError, afterRetries: Boolean) {
+                val mediaId = currentMediaId ?: return
+                this@PlaybackService.error = Tagged(mediaId, error, ++seq)
+                publish()
+                if (afterRetries) leaveForeground()
+            }
+
+            override fun onRecovered() {
+                error = null
+                publish()
+            }
+        },
+        handler = handler,
+        keepAwake = ::keepAwake,
+        releaseAwake = ::releaseAwake,
+    )
+
+    private val reconnectWakeLock by lazy {
+        (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "frp:reconnect")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private fun keepAwake(timeoutMs: Long) = reconnectWakeLock.acquire(timeoutMs)
+
+    private fun releaseAwake() {
+        if (reconnectWakeLock.isHeld) reconnectWakeLock.release()
+    }
 
     override fun onCreate() {
         super.onCreate()
+        reconnect.giveUpAfterMs = options.reconnectGiveUpAfterMillis
+        val dataSourceFactory = DefaultDataSource.Factory(this).setTransferListener(reconnect.transferListener)
         exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(reconnect.responses.decorate(dataSourceFactory)).setLoadErrorHandlingPolicy(reconnect.loadErrorPolicy),
+            )
+            .setStuckBufferingDetectionTimeoutMs(STUCK_BUFFERING_TIMEOUT_MS)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setPauseAtEndOfMediaItems(true)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         exoPlayer.addListener(playerListener)
+        exoPlayer.addAnalyticsListener(analyticsListener)
 
         policyPlayer = RadioPolicyPlayer(exoPlayer)
         sessionCallback = RadioSessionCallback(packageName, Process.myUid(), sessionHost)
@@ -76,7 +137,10 @@ public class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         ServiceLiveness.stopped()
+        reconnect.release()
+        handler.removeCallbacksAndMessages(null)
         exoPlayer.removeListener(playerListener)
+        exoPlayer.removeAnalyticsListener(analyticsListener)
         session?.run {
             player.release()
             release()
@@ -91,6 +155,7 @@ public class PlaybackService : MediaLibraryService() {
 
         override fun setOptions(args: Bundle): SessionResult {
             options = Wire.options(args)
+            reconnect.giveUpAfterMs = options.reconnectGiveUpAfterMillis
             policyPlayer.wrapAround = options.wrapAround
             return published()
         }
@@ -170,6 +235,7 @@ public class PlaybackService : MediaLibraryService() {
     private fun newMediaId(): String = "frp-${nextMediaId++}"
 
     private fun clearTagged() {
+        reconnect.cancel(stopPlayer = false)
         nowPlaying = null
         error = null
     }
@@ -181,7 +247,7 @@ public class PlaybackService : MediaLibraryService() {
     }
 
     private fun stateBundle(): Bundle =
-        Wire.stateBundle(ServiceState(revision, entries, options, nowPlaying, error))
+        Wire.stateBundle(ServiceState(revision, entries, options, nowPlaying, error, reconnecting))
 
     private fun publish() {
         val session = session ?: return
@@ -194,7 +260,7 @@ public class PlaybackService : MediaLibraryService() {
             val mediaId = mediaItem?.mediaId
             if (mediaId == currentMediaId) return
             currentMediaId = mediaId
-            if (nowPlaying != null || error != null) {
+            if (nowPlaying != null || error != null || reconnecting) {
                 clearTagged()
                 publish()
             }
@@ -213,18 +279,18 @@ public class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(playbackError: PlaybackException) {
-            val mediaId = currentMediaId ?: return
-            error = Tagged(mediaId, RadioPlayerError(errorCodeOf(playbackError), messageOf(playbackError)), ++seq)
-            publish()
+            if (currentMediaId == null) return
+            reconnect.onPlayerError(playbackError)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            reconnect.onPlaybackStateChanged()
             when {
-                playbackState == Player.STATE_IDLE && exoPlayer.playerError == null && nowPlaying != null -> {
+                exoPlayer.playbackState == Player.STATE_IDLE && exoPlayer.playerError == null && nowPlaying != null && !reconnecting -> {
                     nowPlaying = null
                     publish()
                 }
-                playbackState != Player.STATE_IDLE && error != null -> {
+                exoPlayer.playbackState != Player.STATE_IDLE && error != null && !reconnecting -> {
                     error = null
                     publish()
                 }
@@ -232,23 +298,31 @@ public class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (error != null) {
+            if (reconnect.onPlayWhenReadyChanged(playWhenReady, reason)) return
+            if (error != null && !reconnecting) {
                 error = null
                 publish()
             }
         }
     }
 
-    private fun errorCodeOf(error: PlaybackException): RadioPlayerErrorCode = when (error.errorCode) {
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> RadioPlayerErrorCode.NETWORK
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> RadioPlayerErrorCode.TIMEOUT
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> RadioPlayerErrorCode.HTTP_STATUS
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> RadioPlayerErrorCode.UNSUPPORTED_FORMAT
-        else -> RadioPlayerErrorCode.UNKNOWN
+    private fun leaveForeground() {
+        setForegroundServiceTimeoutMs(0)
+        handler.postDelayed(
+            { setForegroundServiceTimeoutMs(DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS) },
+            FOREGROUND_TIMEOUT_RESTORE_MS,
+        )
     }
 
-    private fun messageOf(error: PlaybackException): String =
-        error.message?.takeIf { it.isNotBlank() }?.let { "${error.errorCodeName}: $it" } ?: error.errorCodeName
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onLoadError(
+            eventTime: AnalyticsListener.EventTime,
+            loadEventInfo: LoadEventInfo,
+            mediaLoadData: MediaLoadData,
+            error: IOException,
+            wasCanceled: Boolean,
+        ) {
+            if (currentMediaId != null) reconnect.onLoadError(error)
+        }
+    }
 }

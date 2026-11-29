@@ -21,7 +21,7 @@ class IcyRequest {
 /// `Icy-MetaData: 1` gets `icy-metaint` framing with the current
 /// [title] as `StreamTitle`.
 class IcyServer {
-  IcyServer._(this._server);
+  IcyServer._(this._server) : _port = _server.port;
 
   static const int bytesPerSecond = 16000;
   static const int metaInterval = 16000;
@@ -29,7 +29,8 @@ class IcyServer {
 
   static final Uint8List _frame = _silentFrame();
 
-  final HttpServer _server;
+  HttpServer _server;
+  final int _port;
   final List<Socket> _streams = [];
   final List<IcyRequest> _requests = [];
   final Stopwatch _clock = Stopwatch()..start();
@@ -38,6 +39,9 @@ class IcyServer {
   int _status = HttpStatus.ok;
   Duration _startDelay = Duration.zero;
   bool _clockTitles = false;
+  bool _chunked = false;
+  bool _endNextTick = false;
+  int? _finiteSeconds;
 
   /// Starts a server on a free loopback port.
   static Future<IcyServer> start({String title = 'Test Title'}) async {
@@ -70,6 +74,18 @@ class IcyServer {
   /// Delay before new requests get their response headers.
   void setStartDelay(Duration delay) => _startDelay = delay;
 
+  /// Whether new streams use chunked transfer encoding instead of a
+  /// close-delimited body.
+  void setChunked(bool enabled) => _chunked = enabled;
+
+  /// Ends every open stream with a clean close (terminating chunk when
+  /// chunked) instead of dropping the connection.
+  void endStreamsCleanly() => _endNextTick = true;
+
+  /// Serves a finite file of [seconds] with a `Content-Length` instead of an
+  /// endless stream; `null` goes back to the live stream.
+  void setFinite(int? seconds) => _finiteSeconds = seconds;
+
   /// Number of requests received so far.
   int get requestCount => _requests.length;
 
@@ -89,6 +105,23 @@ class IcyServer {
       socket.destroy();
     }
     _streams.clear();
+  }
+
+  /// Stops accepting connections and drops open streams. New requests are
+  /// refused until [resumeListening].
+  Future<void> stopListening() async {
+    dropConnections();
+    await _server.close(force: true);
+  }
+
+  /// Listens again on the same port after [stopListening].
+  Future<void> resumeListening() async {
+    _server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      _port,
+      shared: true,
+    );
+    _server.listen(_handle);
   }
 
   Future<void> close() async {
@@ -112,13 +145,27 @@ class IcyServer {
       return;
     }
 
+    final finiteSeconds = _finiteSeconds;
+    if (finiteSeconds != null) {
+      final frames = bytesPerSecond * finiteSeconds ~/ _frame.length;
+      response
+        ..statusCode = HttpStatus.ok
+        ..contentLength = frames * _frame.length
+        ..headers.contentType = ContentType('audio', 'mpeg');
+      for (var i = 0; i < frames; i++) {
+        response.add(_frame);
+      }
+      await response.close();
+      return;
+    }
+
     final wantsMetadata = headers['icy-metadata'] == '1';
     response
       ..statusCode = HttpStatus.ok
       ..persistentConnection = false
       ..contentLength = -1;
     response.headers
-      ..chunkedTransferEncoding = false
+      ..chunkedTransferEncoding = _chunked
       ..contentType = ContentType('audio', 'mpeg')
       ..set('icy-name', 'IcyServer')
       ..set('cache-control', 'no-cache');
@@ -126,10 +173,10 @@ class IcyServer {
 
     final socket = await response.detachSocket();
     _streams.add(socket);
-    unawaited(_pump(socket, wantsMetadata));
+    unawaited(_pump(socket, wantsMetadata, _chunked));
   }
 
-  Future<void> _pump(Socket socket, bool withMetadata) async {
+  Future<void> _pump(Socket socket, bool withMetadata, bool chunked) async {
     final chunkBytes = bytesPerSecond * _tick.inMilliseconds ~/ 1000;
     var frameOffset = 0;
     var untilMetadata = metaInterval;
@@ -159,8 +206,21 @@ class IcyServer {
         }
       }
       try {
-        socket.add(out.takeBytes());
+        final bytes = out.takeBytes();
+        if (chunked) {
+          socket.add(utf8.encode('${bytes.length.toRadixString(16)}\r\n'));
+          socket.add(bytes);
+          socket.add(utf8.encode('\r\n'));
+        } else {
+          socket.add(bytes);
+        }
         await socket.flush();
+        if (_endNextTick) {
+          _endNextTick = false;
+          if (chunked) socket.add(utf8.encode('0\r\n\r\n'));
+          await socket.close();
+          break;
+        }
       } catch (_) {
         break;
       }
