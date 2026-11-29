@@ -8,6 +8,10 @@ public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.Pl
   public static me.sithiramunasinghe.flutter.flutter_radio_player.core.api.PlaybackStatus valueOf(java.lang.String);
   public static kotlin.enums.EnumEntries<me.sithiramunasinghe.flutter.flutter_radio_player.core.api.PlaybackStatus> getEntries();
 }
+public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayer {
+  public static final me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayer INSTANCE;
+  public static final void setRestoreProvider(me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerRestoreProvider);
+}
 public interface me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerCallback {
   public abstract void onComplete(me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerSnapshot, me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerIndexException);
 }
@@ -49,6 +53,9 @@ public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.Ra
   public java.lang.String toString();
   public me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerOptionsInfo();
 }
+public interface me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerRestoreProvider {
+  public abstract me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer restore(android.content.Context);
+}
 public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerSnapshot$Companion {
 }
 public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerSnapshot {
@@ -74,6 +81,15 @@ public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.Ra
   public final java.lang.String getArtwork();
   public final java.lang.String getId();
   public final java.util.Map<java.lang.String, java.lang.String> getHeaders();
+  public boolean equals(java.lang.Object);
+  public int hashCode();
+  public java.lang.String toString();
+}
+public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer {
+  public me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer(java.util.List<me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo>, int);
+  public me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer(java.util.List, int, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final int getCurrentIndex();
+  public final java.util.List<me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo> getSources();
   public boolean equals(java.lang.Object);
   public int hashCode();
   public java.lang.String toString();

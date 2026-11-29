@@ -24,6 +24,9 @@ class MainActivity : FlutterActivity() {
     // Lets the conformance tests run a second engine against the shared player (C11).
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "frp_example_store").setMethodCallHandler { call, result ->
+            if (call.method == "directory") result.success(RestoreStore.directory(this).path) else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "frp_test_host").setMethodCallHandler { call, result ->
             when (call.method) {
                 "spawnSecondEngine" -> {

@@ -16,6 +16,8 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer
 
 /**
  * Media3 turns an intent sent to the exported service into a custom command from its notification controller,
@@ -40,6 +42,10 @@ internal class RadioSessionCallback(
         fun stateBundle(): Bundle
         fun entries(): List<Entry>
         fun queue(): List<MediaItem>
+        fun currentIndex(): Int
+        fun restored(): RestoredPlayer?
+        fun publishArtwork(sources: List<RadioSourceInfo>)
+        fun adopt(sources: List<RadioSourceInfo>): List<MediaItem>
     }
 
     fun isOwnApp(controller: ControllerInfo): Boolean =
@@ -171,10 +177,12 @@ internal class RadioSessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         if (!canBrowse(mediaSession, controller)) return Futures.immediateFailedFuture(SecurityException())
-        val sources = sources()
+        val live = host.entries().map { it.source }
+        val sources = live.ifEmpty { host.restored()?.sources.orEmpty() }
         val index = mediaItems.firstNotNullOfOrNull { tree.indexOf(it.mediaId, sources) }
             ?: return Futures.immediateFailedFuture(IllegalArgumentException("unknown media id"))
-        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(host.queue(), index, C.TIME_UNSET))
+        val queue = if (live.isEmpty()) host.adopt(sources) else host.queue()
+        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(queue, index, C.TIME_UNSET))
     }
 
     override fun onAddMediaItems(
@@ -188,7 +196,11 @@ internal class RadioSessionCallback(
         return items.subList(from, items.size).take(pageSize)
     }
 
-    private fun sources() = host.entries().map { it.source }
+    private fun sources(): List<RadioSourceInfo> {
+        val live = host.entries().map { it.source }
+        if (live.isNotEmpty()) return live
+        return host.restored()?.sources.orEmpty().also(host::publishArtwork)
+    }
 
     private fun <T : Any> denied(): LibraryResult<T> = LibraryResult.ofError<T>(SessionError.ERROR_PERMISSION_DENIED)
 
@@ -196,10 +208,29 @@ internal class RadioSessionCallback(
         mediaSession: MediaSession,
         controller: ControllerInfo,
         isForPlayback: Boolean,
-    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
-        Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET))
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = Futures.immediateFuture(resumption(isForPlayback))
+
+    /*
+     * The controller is not checked: a media button reaches the service as a controller of any app, and the
+     * host decides who can resume by registering a provider. A resume that is not for playback only describes
+     * the list and leaves the player untouched.
+     */
+    private fun resumption(isForPlayback: Boolean): MediaSession.MediaItemsWithStartPosition {
+        if (!isForPlayback) {
+            val live = host.entries().map { it.source }
+            if (live.isNotEmpty()) {
+                return MediaSession.MediaItemsWithStartPosition(tree.resumptionItems(live), host.currentIndex(), C.TIME_UNSET)
+            }
+            val restored = host.restored() ?: return NOTHING_TO_RESUME
+            return MediaSession.MediaItemsWithStartPosition(tree.resumptionItems(restored.sources), restored.currentIndex, C.TIME_UNSET)
+        }
+        val restored = host.restored() ?: return NOTHING_TO_RESUME
+        return MediaSession.MediaItemsWithStartPosition(host.adopt(restored.sources), restored.currentIndex, C.TIME_UNSET)
+    }
 
     private companion object {
+        val NOTHING_TO_RESUME = MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET)
+
         val CAR_PLAYER_COMMANDS: Player.Commands = Player.Commands.Builder()
             .addAll(
                 Player.COMMAND_PLAY_PAUSE,

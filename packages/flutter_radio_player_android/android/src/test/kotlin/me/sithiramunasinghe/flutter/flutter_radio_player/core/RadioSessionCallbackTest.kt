@@ -14,6 +14,7 @@ import androidx.media3.session.SessionResult
 import androidx.media3.test.utils.TestExoPlayerBuilder
 import com.google.common.util.concurrent.ListenableFuture
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +45,21 @@ class RadioSessionCallbackTest {
         override fun entries(): List<Entry> = entries
 
         override fun queue(): List<MediaItem> = entries.map { MediaItem.Builder().setMediaId(it.mediaId).setUri(it.source.url).build() }
+
+        override fun currentIndex(): Int = 1
+
+        override fun restored(): RestoredPlayer? = restored
+
+        override fun publishArtwork(sources: List<RadioSourceInfo>) {
+            calls += "publishArtwork(${sources.size})"
+        }
+
+        override fun adopt(sources: List<RadioSourceInfo>): List<MediaItem> {
+            calls += "adopt(${sources.size})"
+            return sources.mapIndexed { i, source -> MediaItem.Builder().setMediaId("frp-$i").setUri(source.url).build() }
+        }
     }
+    private var restored: RestoredPlayer? = null
     private var entries: List<Entry> = listOf(
         Entry("frp-0", RadioSourceInfo(url = "https://secret.example/a?token=s3cret", id = "a", title = "Alpha", headers = mapOf("Authorization" to "Bearer s3cret"))),
         Entry("frp-1", RadioSourceInfo(url = "https://secret.example/b", id = "b", title = "Beta")),
@@ -299,8 +314,100 @@ class RadioSessionCallbackTest {
         }
     }
 
+    private val saved = RestoredPlayer(
+        listOf(
+            RadioSourceInfo(url = "https://secret.example/x?token=s3cret", id = "x", title = "Xray", artwork = "https://art.example/x.png", headers = mapOf("Authorization" to "Bearer s3cret")),
+            RadioSourceInfo(url = "https://secret.example/y", id = "y", title = "Yankee"),
+        ),
+        1,
+    )
+
+    @Test
+    fun resumptionForPlaybackAdoptsTheRestoredListForAnyController() {
+        restored = saved
+        entries = emptyList()
+        for (caller in listOf(controller("other.app", 2000), notificationController(), controller(own, 1000))) {
+            calls.clear()
+            val result = callback.onPlaybackResumption(session, caller, true).get()
+            assertEquals(listOf("adopt(2)"), calls)
+            assertEquals(listOf("frp-0", "frp-1"), result.mediaItems.map { it.mediaId })
+            assertEquals(1, result.startIndex)
+        }
+    }
+
+    @Test
+    fun resumptionNotForPlaybackOnlyDescribesTheListWithoutArtworkOrUrls() {
+        restored = saved
+        entries = emptyList()
+        val result = callback.onPlaybackResumption(session, notificationController(), false).get()
+        assertTrue(calls.isEmpty())
+        assertEquals(listOf("x", "y"), result.mediaItems.map { it.mediaId })
+        assertEquals(1, result.startIndex)
+        for (item in result.mediaItems) {
+            assertEquals(null, item.mediaMetadata.artworkUri)
+            assertEquals(null, item.localConfiguration)
+            assertFalse(item.toBundle().toString().contains("secret"))
+        }
+    }
+
+    @Test
+    fun resumptionNotForPlaybackWithALiveListKeepsItAndTheCurrentIndex() {
+        restored = saved
+        val result = callback.onPlaybackResumption(session, notificationController(), false).get()
+        assertTrue(calls.isEmpty())
+        assertEquals(listOf("a", "b", "a"), result.mediaItems.map { it.mediaId })
+        assertEquals(1, result.startIndex)
+    }
+
+    @Test
+    fun coldBrowseShowsTheRestoredStationsWithoutAdoptingThem() {
+        restored = saved
+        entries = emptyList()
+        val caller = controller(own, 1000)
+        assertEquals(
+            listOf("x", "y"),
+            callback.onGetChildren(session, caller, BrowseTree.STATIONS_ID, 0, 50, null).get().value!!.map { it.mediaId },
+        )
+        assertEquals(1, callback.onGetChildren(session, caller, BrowseTree.ROOT_ID, 0, 50, null).get().value!!.size)
+        assertEquals(LibraryResult.RESULT_SUCCESS, callback.onGetItem(session, caller, "y").code())
+        assertTrue(calls.none { it.startsWith("adopt") })
+    }
+
+    @Test
+    fun coldBrowseIsDeniedToControllersThatCannotBrowse() {
+        restored = saved
+        entries = emptyList()
+        assertEquals(
+            LibraryResult.RESULT_ERROR_PERMISSION_DENIED,
+            callback.onGetChildren(session, controller("other.app", 2000), BrowseTree.STATIONS_ID, 0, 50, null).code(),
+        )
+    }
+
+    @Test
+    fun aColdTapAdoptsTheRestoredListAndStartsAtTheTappedStation() {
+        restored = saved
+        entries = emptyList()
+        val tap = MediaItem.Builder().setMediaId("y").build()
+        val result = carCallback.onSetMediaItems(session, controller(gearhead, 3000), listOf(tap), C.INDEX_UNSET, C.TIME_UNSET).get()
+        assertEquals(listOf("adopt(2)"), calls)
+        assertEquals(1, result.startIndex)
+        assertTrue(carCallback.onSetMediaItems(session, controller(gearhead, 3000), listOf(MediaItem.Builder().setMediaId("nope").build()), 0, 0).isFailed())
+    }
+
+    @Test
+    fun aLiveListIsNeverReplacedByTheRestoredOne() {
+        restored = saved
+        carCallback.onSetMediaItems(session, controller(gearhead, 3000), listOf(MediaItem.Builder().setMediaId("b").build()), 0, 0).get()
+        assertTrue(calls.none { it.startsWith("adopt") })
+        assertEquals(
+            listOf("a", "b"),
+            callback.onGetChildren(session, controller(own, 1000), BrowseTree.STATIONS_ID, 0, 50, null).get().value!!.map { it.mediaId },
+        )
+    }
+
     @Test
     fun resumptionWithNothingToResumeIsEmptyAndNeverFails() {
+        entries = emptyList()
         for (isForPlayback in listOf(true, false)) {
             val result = carCallback.onPlaybackResumption(session, controller("other.app", 2000), isForPlayback).get()
             assertTrue(result.mediaItems.isEmpty())

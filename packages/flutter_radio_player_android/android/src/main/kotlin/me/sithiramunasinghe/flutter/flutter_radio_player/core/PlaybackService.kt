@@ -30,9 +30,12 @@ import androidx.media3.session.SessionResult
 import me.sithiramunasinghe.flutter.flutter_radio_player.R
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerError
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerErrorCode
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayer
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerOptionsInfo
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RestoredPlayer
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.StopIntent
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.normalized
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.resolveIconResource
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.selectSource
 import java.io.IOException
@@ -232,6 +235,16 @@ public class PlaybackService : MediaLibraryService() {
         override fun entries(): List<Entry> = this@PlaybackService.entries
 
         override fun queue(): List<MediaItem> = this@PlaybackService.entries.map(::mediaItem)
+
+        override fun currentIndex(): Int = exoPlayer.currentMediaItemIndex
+
+        override fun restored(): RestoredPlayer? = restoredPlayer()
+
+        override fun publishArtwork(sources: List<RadioSourceInfo>) {
+            if (carSupport) ArtworkRegistry.publish(sources)
+        }
+
+        override fun adopt(sources: List<RadioSourceInfo>): List<MediaItem> = this@PlaybackService.adopt(sources)
     }
 
     private fun setSources(sources: List<RadioSourceInfo>, initialIndex: Int?, autoPlay: Boolean): SessionResult {
@@ -264,23 +277,51 @@ public class PlaybackService : MediaLibraryService() {
             else -> {
                 exoPlayer.pause()
                 exoPlayer.stop()
-                entries = sources.map { Entry(newMediaId(), it) }
-                sourcesByMediaId = entries.associate { it.mediaId to it.source }
+                installEntries(sources)
                 exoPlayer.setMediaItems(entries.map(::mediaItem), index, C.TIME_UNSET)
                 clearTagged()
             }
         }
-        if (carSupport) ArtworkRegistry.publish(entries.map { it.source })
-        session?.run {
-            notifyChildrenChanged(BrowseTree.ROOT_ID, if (entries.isEmpty()) 0 else 1, null)
-            notifyChildrenChanged(BrowseTree.STATIONS_ID, entries.distinctBy { it.source.id }.size, null)
-        }
+        announceSources()
         if (autoPlay && entries.isNotEmpty()) {
             policyPlayer.reloadIfStale()
             if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
             exoPlayer.play()
         }
         return published()
+    }
+
+    private fun installEntries(sources: List<RadioSourceInfo>) {
+        entries = sources.map { Entry(newMediaId(), it) }
+        sourcesByMediaId = entries.associate { it.mediaId to it.source }
+    }
+
+    private fun announceSources() {
+        if (carSupport) ArtworkRegistry.publish(entries.map { it.source })
+        session?.run {
+            notifyChildrenChanged(BrowseTree.ROOT_ID, if (entries.isEmpty()) 0 else 1, null)
+            notifyChildrenChanged(BrowseTree.STATIONS_ID, entries.distinctBy { it.source.id }.size, null)
+        }
+    }
+
+    private fun restoredPlayer(): RestoredPlayer? {
+        val provider = RadioPlayer.restoreProvider ?: return null
+        val restored = try {
+            provider.restore(applicationContext)
+        } catch (_: Exception) {
+            null
+        }
+        return restored?.let(::normalized)
+    }
+
+    private fun adopt(sources: List<RadioSourceInfo>): List<MediaItem> {
+        stopping = false
+        stopIntent.clear()
+        installEntries(sources)
+        clearTagged()
+        announceSources()
+        published()
+        return entries.map(::mediaItem)
     }
 
     private fun keepCurrent(sources: List<RadioSourceInfo>, current: Int, index: Int) {

@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_radio_player/flutter_radio_player.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'restore_store.dart';
 
 const stations = [
   RadioSource(
@@ -31,10 +35,19 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  late final StreamSubscription<RadioPlayerState> _persisting;
+
   @override
   void initState() {
     super.initState();
+    _persisting = RestoreStore().follow(player.stateStream);
     player.setSources(stations);
+  }
+
+  @override
+  void dispose() {
+    _persisting.cancel();
+    super.dispose();
   }
 
   @override

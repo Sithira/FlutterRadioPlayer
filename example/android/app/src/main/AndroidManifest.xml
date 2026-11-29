@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
-        android:name="${applicationName}"
+        android:name=".ExampleApplication"
         android:icon="@mipmap/ic_launcher"
         android:label="flutter_radio_player_example"
         android:usesCleartextTraffic="true"
