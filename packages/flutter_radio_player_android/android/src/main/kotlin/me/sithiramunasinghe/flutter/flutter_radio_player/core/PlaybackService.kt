@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -22,6 +23,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ControllerInfo
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionResult
@@ -30,6 +32,7 @@ import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerErr
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerErrorCode
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerOptionsInfo
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.StopIntent
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.resolveIconResource
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.selectSource
 import java.io.IOException
@@ -55,6 +58,8 @@ public class PlaybackService : MediaLibraryService() {
     private var seq = 0L
     private var error: Tagged<RadioPlayerError>? = null
     private var currentMediaId: String? = null
+    private var stopping = false
+    private val stopIntent = StopIntent()
     private val reconnecting get() = reconnect.reconnecting
     private val handler = Handler(Looper.getMainLooper())
 
@@ -119,6 +124,10 @@ public class PlaybackService : MediaLibraryService() {
             applicationContext.appLabel(),
             isLive = { !reconnect.isFinite() },
             reconnecting = ::reconnecting,
+            onStopRequested = {
+                stopIntent.request()
+                handler.post { if (isStopped()) removeNotification() }
+            },
         )
         sessionCallback = RadioSessionCallback(packageName, Process.myUid(), sessionHost)
         val builder = MediaLibrarySession.Builder(this, policyPlayer, sessionCallback)
@@ -150,8 +159,32 @@ public class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: ControllerInfo): MediaLibrarySession? = session
 
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        if (isStopped()) {
+            // Media3 re-enters the foreground right after this returns, so remove it on the next loop turn
+            handler.post { if (isStopped()) removeNotification() }
+        } else {
+            super.onUpdateNotification(session, startInForegroundRequired)
+        }
+    }
+
+    private fun removeNotification() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        NotificationManagerCompat.from(this).cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+    }
+
+    private fun isStopped() = stopping ||
+        stopIntent.removesNotification(exoPlayer.playbackState == Player.STATE_IDLE, exoPlayer.playWhenReady)
+
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (options.stopOnTaskRemoved) pauseAllPlayersAndStopSelf()
+        if (options.stopOnTaskRemoved || !(reconnecting || exoPlayer.playWhenReady)) shutDown()
+    }
+
+    private fun shutDown() {
+        stopping = true
+        reconnect.cancel(stopPlayer = true)
+        pauseAllPlayersAndStopSelf()
+        handler.post { removeNotification() }
     }
 
     override fun onDestroy() {
@@ -192,6 +225,8 @@ public class PlaybackService : MediaLibraryService() {
         if (initialIndex != null && initialIndex !in sources.indices) {
             return SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
         }
+        stopping = false
+        stopIntent.clear()
         val oldIndex = if (exoPlayer.mediaItemCount > 0) exoPlayer.currentMediaItemIndex else null
         val selection = selectSource(
             old = entries.map { it.source },
@@ -204,6 +239,7 @@ public class PlaybackService : MediaLibraryService() {
         val index = selection.index
         when {
             index == null -> {
+                stopIntent.request()
                 exoPlayer.pause()
                 exoPlayer.stop()
                 exoPlayer.clearMediaItems()
@@ -300,6 +336,7 @@ public class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState != Player.STATE_IDLE) stopIntent.clear()
             reconnect.onPlaybackStateChanged()
             when {
                 exoPlayer.playbackState != Player.STATE_IDLE && error != null && !reconnecting -> {
@@ -310,6 +347,10 @@ public class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) {
+                stopping = false
+                stopIntent.clear()
+            }
             val consumed = reconnect.onPlayWhenReadyChanged(playWhenReady, reason)
             policyPlayer.dropTitleIfIdle()
             if (consumed) return

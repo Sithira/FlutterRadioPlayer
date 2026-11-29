@@ -62,12 +62,13 @@ class RadioPolicyPlayerTest {
     private var reconnecting = false
     private var live = true
     private var now = 0L
+    private var stopRequests = 0
 
     @Before
     fun setUp() {
         exo = TestExoPlayerBuilder(RuntimeEnvironment.getApplication()).build()
         emitting = EmittingPlayer(exo)
-        player = RadioPolicyPlayer(emitting, "App", PauseClock({ now }), { live }) { reconnecting }
+        player = RadioPolicyPlayer(emitting, "App", PauseClock({ now }), { live }, { reconnecting }) { stopRequests++ }
     }
 
     @After
@@ -429,5 +430,30 @@ class RadioPolicyPlayerTest {
         resume()
         resume()
         assertEquals(1, emitting.stops)
+    }
+
+    @Test
+    fun aControllerStopIsReportedAsAStopRequest() {
+        playing()
+        player.stop()
+        idle()
+        assertEquals(1, stopRequests)
+    }
+
+    @Test
+    fun theLiveResumeReloadIsNotAStopRequest() {
+        playing()
+        pauseFor(35_000)
+        resume()
+        assertEquals(1, emitting.stops)
+        assertEquals(0, stopRequests)
+    }
+
+    @Test
+    fun pausingAndPlayingAreNotStopRequests() {
+        playing()
+        pauseFor(1_000)
+        resume()
+        assertEquals(0, stopRequests)
     }
 }

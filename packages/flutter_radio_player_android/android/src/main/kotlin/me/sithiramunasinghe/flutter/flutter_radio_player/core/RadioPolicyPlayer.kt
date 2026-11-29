@@ -33,6 +33,7 @@ internal class RadioPolicyPlayer(
     private val pauseClock: PauseClock = PauseClock(SystemClock::elapsedRealtime),
     private val isLive: () -> Boolean = { true },
     private val reconnecting: () -> Boolean = { false },
+    private val onStopRequested: () -> Unit = {},
 ) : ForwardingSimpleBasePlayer(player) {
 
     var wrapAround: Boolean = true
@@ -150,6 +151,11 @@ internal class RadioPolicyPlayer(
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         if (playWhenReady) reloadIfStale()
         return super.handleSetPlayWhenReady(playWhenReady)
+    }
+
+    override fun handleStop(): ListenableFuture<*> {
+        onStopRequested()
+        return super.handleStop()
     }
 
     override fun handlePrepare(): ListenableFuture<*> {

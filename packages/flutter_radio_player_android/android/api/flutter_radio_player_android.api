@@ -100,6 +100,7 @@ public final class me.sithiramunasinghe.flutter.flutter_radio_player.core.Playba
   public me.sithiramunasinghe.flutter.flutter_radio_player.core.PlaybackService();
   public void onCreate();
   public androidx.media3.session.MediaLibraryService$MediaLibrarySession onGetSession(androidx.media3.session.MediaSession$ControllerInfo);
+  public void onUpdateNotification(androidx.media3.session.MediaSession, boolean);
   public void onTaskRemoved(android.content.Intent);
   public void onDestroy();
   public androidx.media3.session.MediaSession onGetSession(androidx.media3.session.MediaSession$ControllerInfo);
