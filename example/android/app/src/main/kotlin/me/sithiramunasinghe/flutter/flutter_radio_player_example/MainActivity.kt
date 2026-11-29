@@ -1,5 +1,10 @@
 package me.sithiramunasinghe.flutter.flutter_radio_player_example
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -33,6 +38,7 @@ class MainActivity : FlutterActivity() {
                     result.success(client.snapshot.sources.size >= 0)
                     client.release()
                 }
+                "playerNotification" -> result.success(playerNotification())
                 "destroySecondEngine" -> {
                     secondEngine?.destroy()
                     secondEngine = null
@@ -41,5 +47,18 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun playerNotification(): Map<String, String?>? {
+        val notification = getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull() ?: return null
+        val extras = notification.notification.extras
+        val token = @Suppress("DEPRECATION") extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
+        val metadata = token?.let { MediaController(this, it).metadata }
+        return mapOf(
+            "title" to extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            "text" to extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+            "sessionTitle" to metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
+            "sessionArtist" to metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+        )
     }
 }

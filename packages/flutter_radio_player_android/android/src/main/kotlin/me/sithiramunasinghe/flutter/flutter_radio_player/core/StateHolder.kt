@@ -13,11 +13,13 @@ internal interface PlayerView {
     val playWhenReady: Boolean
     val isPlaying: Boolean
     val volume: Float
+    val isIdle: Boolean
+    val mediaTitle: String?
+    val mediaTitleItemId: String?
 }
 
-internal class StateHolder {
+internal class StateHolder(private val appName: String) {
     var service: ServiceState? = null
-    private var titleClearedThrough = -1L
     private var errorClearedThrough = -1L
 
     /** `null` while the controller's timeline and the service's list disagree. */
@@ -29,8 +31,12 @@ internal class StateHolder {
 
         val index = view.currentIndex.coerceIn(0, count - 1)
         val mediaId = entries[index].mediaId
-        val title = service?.nowPlaying?.takeIf { it.mediaId == mediaId && it.seq > titleClearedThrough }?.value
+        val stationTitle = entries[index].source.title?.takeIf { it.isNotEmpty() } ?: appName
         val error = service?.error?.takeIf { it.mediaId == mediaId && it.seq > errorClearedThrough }?.value
+        val titleLive = service?.reconnecting == true || (!view.isIdle && error == null)
+        val title = view.mediaTitle?.takeIf {
+            titleLive && it.isNotEmpty() && it != stationTitle && view.mediaTitleItemId == mediaId
+        }
         val status = statusOf(
             PlayerFacts(
                 hasSources = true,
@@ -46,10 +52,5 @@ internal class StateHolder {
     /** Hides the error the service has not cleared yet, after a command that clears it. */
     fun clearErrorLocally() {
         service?.error?.let { errorClearedThrough = maxOf(errorClearedThrough, it.seq) }
-    }
-
-    /** Hides the title the service has not cleared yet, after `stop`. */
-    fun clearTitleLocally() {
-        service?.nowPlaying?.let { titleClearedThrough = maxOf(titleClearedThrough, it.seq) }
     }
 }

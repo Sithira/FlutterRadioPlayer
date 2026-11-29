@@ -36,7 +36,7 @@ public class RadioPlayerClient(context: Context) {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val mainExecutor = ContextCompat.getMainExecutor(this.context)
-    private val holder = StateHolder()
+    private val holder = StateHolder(context.appLabel())
     private val queue = CommandQueue()
     private val listeners = CopyOnWriteArrayList<RadioPlayerListener>()
 
@@ -130,7 +130,6 @@ public class RadioPlayerClient(context: Context) {
                 c.pause()
                 c.stop()
                 holder.clearErrorLocally()
-                holder.clearTitleLocally()
             }
             null
         }
@@ -307,5 +306,8 @@ public class RadioPlayerClient(context: Context) {
         override val playWhenReady: Boolean get() = c.playWhenReady
         override val isPlaying: Boolean get() = c.isPlaying
         override val volume: Float get() = c.volume
+        override val isIdle: Boolean get() = c.playbackState == Player.STATE_IDLE
+        override val mediaTitle: String? get() = c.mediaMetadata.title?.toString()
+        override val mediaTitleItemId: String? get() = c.mediaMetadata.extras?.getString(ITEM_ID_EXTRA)
     }
 }

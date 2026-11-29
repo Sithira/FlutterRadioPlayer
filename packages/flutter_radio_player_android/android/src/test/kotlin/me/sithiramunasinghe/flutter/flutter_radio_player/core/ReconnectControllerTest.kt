@@ -288,7 +288,7 @@ class ReconnectControllerTest {
     fun nextAndPreviousStillWrapWhilePausingAtTheEndOfItems() {
         script = { liveStream() }
         start(paths = listOf("/s0", "/s1", "/s2"))
-        val policyPlayer = RadioPolicyPlayer(player)
+        val policyPlayer = RadioPolicyPlayer(player, "App")
         pumpUntil { player.playbackState == Player.STATE_READY }
         policyPlayer.seekToNextMediaItem()
         pumpUntil { player.currentMediaItemIndex == 1 }

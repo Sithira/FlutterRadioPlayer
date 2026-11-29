@@ -41,7 +41,6 @@ class WireTest {
             revision = 7,
             entries = sources.mapIndexed { i, s -> Entry("frp-$i", s) },
             options = RadioPlayerOptionsInfo(wrapAround = false),
-            nowPlaying = Tagged("frp-0", "Song", 3),
             error = Tagged("frp-1", error, 4),
             reconnecting = true,
         )
@@ -50,8 +49,6 @@ class WireTest {
         assertEquals(listOf("frp-0", "frp-1"), decoded.entries.map { it.mediaId })
         assertEquals(sources, decoded.entries.map { it.source })
         assertEquals(state.options, decoded.options)
-        assertEquals("Song", decoded.nowPlaying!!.value)
-        assertEquals(3, decoded.nowPlaying!!.seq)
         assertEquals(error, decoded.error!!.value)
         assertEquals("frp-1", decoded.error!!.mediaId)
         assertEquals(true, decoded.reconnecting)

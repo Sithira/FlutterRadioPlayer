@@ -18,7 +18,6 @@ internal class ServiceState(
     val revision: Long,
     val entries: List<Entry>,
     val options: RadioPlayerOptionsInfo,
-    val nowPlaying: Tagged<String>?,
     val error: Tagged<RadioPlayerError>?,
     val reconnecting: Boolean = false,
 )
@@ -33,7 +32,6 @@ internal object Wire {
     private const val OPTIONS = "options"
     private const val REVISION = "revision"
     private const val ENTRIES = "entries"
-    private const val NOW_PLAYING = "nowPlaying"
     private const val ERROR = "error"
     private const val RECONNECTING = "reconnecting"
 
@@ -66,7 +64,6 @@ internal object Wire {
         )
         putBundle(OPTIONS, optionsBundle(state.options))
         putBoolean(RECONNECTING, state.reconnecting)
-        state.nowPlaying?.let { putBundle(NOW_PLAYING, tagged(it) { putString("title", it) }) }
         state.error?.let { error ->
             putBundle(ERROR, tagged(error) { putString("code", it.code.name); putString("message", it.message) })
         }
@@ -78,7 +75,6 @@ internal object Wire {
             revision = bundle.getLong(REVISION),
             entries = bundles(bundle, ENTRIES).map { Entry(it.getString("mediaId")!!, source(it.getBundle("source")!!)) },
             options = bundle.getBundle(OPTIONS)?.let(::decodeOptions) ?: RadioPlayerOptionsInfo(),
-            nowPlaying = bundle.getBundle(NOW_PLAYING)?.let { untagged(it) { b -> b.getString("title")!! } },
             error = bundle.getBundle(ERROR)?.let {
                 untagged(it) { b -> RadioPlayerError(RadioPlayerErrorCode.valueOf(b.getString("code")!!), b.getString("message")!!) }
             },

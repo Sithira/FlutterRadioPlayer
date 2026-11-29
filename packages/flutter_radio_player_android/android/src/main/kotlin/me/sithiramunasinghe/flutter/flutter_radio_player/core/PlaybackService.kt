@@ -13,7 +13,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -23,7 +22,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
-import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession.ControllerInfo
@@ -52,7 +50,6 @@ public class PlaybackService : MediaLibraryService() {
     private var revision = 0L
     private var nextMediaId = 0L
     private var seq = 0L
-    private var nowPlaying: Tagged<String>? = null
     private var error: Tagged<RadioPlayerError>? = null
     private var currentMediaId: String? = null
     private val reconnecting get() = reconnect.reconnecting
@@ -71,6 +68,7 @@ public class PlaybackService : MediaLibraryService() {
                 val mediaId = currentMediaId ?: return
                 this@PlaybackService.error = Tagged(mediaId, error, ++seq)
                 publish()
+                policyPlayer.dropTitleIfIdle()
                 if (afterRetries) leaveForeground()
             }
 
@@ -112,7 +110,7 @@ public class PlaybackService : MediaLibraryService() {
         exoPlayer.addListener(playerListener)
         exoPlayer.addAnalyticsListener(analyticsListener)
 
-        policyPlayer = RadioPolicyPlayer(exoPlayer)
+        policyPlayer = RadioPolicyPlayer(exoPlayer, applicationContext.appLabel(), ::reconnecting)
         sessionCallback = RadioSessionCallback(packageName, Process.myUid(), sessionHost)
         val builder = MediaLibrarySession.Builder(this, policyPlayer, sessionCallback)
         packageManager.getLaunchIntentForPackage(packageName)?.let { launchIntent ->
@@ -236,7 +234,6 @@ public class PlaybackService : MediaLibraryService() {
 
     private fun clearTagged() {
         reconnect.cancel(stopPlayer = false)
-        nowPlaying = null
         error = null
     }
 
@@ -247,7 +244,7 @@ public class PlaybackService : MediaLibraryService() {
     }
 
     private fun stateBundle(): Bundle =
-        Wire.stateBundle(ServiceState(revision, entries, options, nowPlaying, error, reconnecting))
+        Wire.stateBundle(ServiceState(revision, entries, options, error, reconnecting))
 
     private fun publish() {
         val session = session ?: return
@@ -260,21 +257,9 @@ public class PlaybackService : MediaLibraryService() {
             val mediaId = mediaItem?.mediaId
             if (mediaId == currentMediaId) return
             currentMediaId = mediaId
-            if (nowPlaying != null || error != null || reconnecting) {
+            if (error != null || reconnecting) {
                 clearTagged()
                 publish()
-            }
-        }
-
-        override fun onMetadata(metadata: Metadata) {
-            val mediaId = currentMediaId ?: return
-            for (i in 0 until metadata.length()) {
-                val title = (metadata[i] as? IcyInfo)?.title
-                if (!title.isNullOrEmpty()) {
-                    nowPlaying = Tagged(mediaId, title, ++seq)
-                    publish()
-                    return
-                }
             }
         }
 
@@ -286,10 +271,6 @@ public class PlaybackService : MediaLibraryService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             reconnect.onPlaybackStateChanged()
             when {
-                exoPlayer.playbackState == Player.STATE_IDLE && exoPlayer.playerError == null && nowPlaying != null && !reconnecting -> {
-                    nowPlaying = null
-                    publish()
-                }
                 exoPlayer.playbackState != Player.STATE_IDLE && error != null && !reconnecting -> {
                     error = null
                     publish()
@@ -298,7 +279,9 @@ public class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (reconnect.onPlayWhenReadyChanged(playWhenReady, reason)) return
+            val consumed = reconnect.onPlayWhenReadyChanged(playWhenReady, reason)
+            policyPlayer.dropTitleIfIdle()
+            if (consumed) return
             if (error != null && !reconnecting) {
                 error = null
                 publish()

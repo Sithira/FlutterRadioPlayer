@@ -1,7 +1,11 @@
 package me.sithiramunasinghe.flutter.flutter_radio_player.core
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Metadata
 import androidx.media3.common.Player
+import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.test.utils.TestExoPlayerBuilder
 import org.junit.After
@@ -16,15 +20,31 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import android.os.Looper
 
+private class EmittingPlayer(wrapped: Player) : ForwardingPlayer(wrapped) {
+    private val listeners = mutableListOf<Player.Listener>()
+
+    override fun addListener(listener: Player.Listener) {
+        super.addListener(listener)
+        listeners += listener
+    }
+
+    fun emitIcy(title: String?) = listeners.forEach { it.onMetadata(Metadata(IcyInfo(ByteArray(0), title, null))) }
+
+    fun emitPlaybackState(state: Int) = listeners.forEach { it.onPlaybackStateChanged(state) }
+}
+
 @RunWith(RobolectricTestRunner::class)
 class RadioPolicyPlayerTest {
     private lateinit var exo: ExoPlayer
+    private lateinit var emitting: EmittingPlayer
     private lateinit var player: RadioPolicyPlayer
+    private var reconnecting = false
 
     @Before
     fun setUp() {
         exo = TestExoPlayerBuilder(RuntimeEnvironment.getApplication()).build()
-        player = RadioPolicyPlayer(exo)
+        emitting = EmittingPlayer(exo)
+        player = RadioPolicyPlayer(emitting, "App") { reconnecting }
     }
 
     @After
@@ -105,5 +125,122 @@ class RadioPolicyPlayerTest {
         player.seekToDefaultPosition(1)
         player.seekToDefaultPosition(5)
         assertEquals(1, exo.currentMediaItemIndex)
+    }
+
+    private fun stations() {
+        exo.setMediaItems(
+            listOf(
+                MediaItem.Builder().setMediaId("m1").setUri("https://a.example/s")
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle("Station A").build()).build(),
+                MediaItem.Builder().setMediaId("m2").setUri("https://b.example/s").build(),
+            ),
+        )
+        idle()
+    }
+
+    @Test
+    fun withoutIcyTheTitleIsTheStationAndTheArtistIsTheApp() {
+        stations()
+        assertEquals("Station A", player.mediaMetadata.title)
+        assertEquals("App", player.mediaMetadata.artist)
+        exo.seekToDefaultPosition(1)
+        idle()
+        assertEquals("App", player.mediaMetadata.title)
+        assertEquals("App", player.mediaMetadata.artist)
+    }
+
+    @Test
+    fun icyTitleReplacesTheTitleAndMovesTheStationToArtist() {
+        stations()
+        emitting.emitIcy("Artist - Song")
+        idle()
+        assertEquals("Artist - Song", player.mediaMetadata.title)
+        assertEquals("Station A", player.mediaMetadata.artist)
+        assertEquals("Station A", exo.currentMediaItem!!.mediaMetadata.title)
+    }
+
+    @Test
+    fun emptyAndMissingIcyTitlesAreIgnored() {
+        stations()
+        emitting.emitIcy("One")
+        emitting.emitIcy("")
+        emitting.emitIcy(null)
+        idle()
+        assertEquals("One", player.mediaMetadata.title)
+    }
+
+    @Test
+    fun aRepeatedIcyTitleDoesNotInvalidateTheState() {
+        stations()
+        val titles = mutableListOf<CharSequence?>()
+        player.addListener(object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                titles += mediaMetadata.title
+            }
+        })
+        emitting.emitIcy("One")
+        idle()
+        emitting.emitIcy("One")
+        idle()
+        emitting.emitIcy("Two")
+        idle()
+        assertEquals(listOf<CharSequence?>("One", "Two"), titles)
+    }
+
+    @Test
+    fun theOverlayNamesTheItemItBelongsTo() {
+        stations()
+        exo.seekToDefaultPosition(1)
+        idle()
+        assertEquals("m2", player.mediaMetadata.extras!!.getString(ITEM_ID_EXTRA))
+    }
+
+    @Test
+    fun aSourceSwitchClearsTheIcyTitle() {
+        stations()
+        emitting.emitIcy("Song")
+        idle()
+        exo.seekToDefaultPosition(1)
+        idle()
+        assertEquals("App", player.mediaMetadata.title)
+        player.seekToDefaultPosition(0)
+        idle()
+        assertEquals("Station A", player.mediaMetadata.title)
+        assertEquals("App", player.mediaMetadata.artist)
+    }
+
+    @Test
+    fun goingIdleClearsTheIcyTitle() {
+        stations()
+        emitting.emitIcy("Song")
+        idle()
+        emitting.emitPlaybackState(Player.STATE_IDLE)
+        idle()
+        assertEquals("Station A", player.mediaMetadata.title)
+    }
+
+    @Test
+    fun aReconnectReloadKeepsTheIcyTitleUntilItGivesUp() {
+        stations()
+        emitting.emitIcy("Song")
+        reconnecting = true
+        emitting.emitPlaybackState(Player.STATE_IDLE)
+        idle()
+        assertEquals("Song", player.mediaMetadata.title)
+        reconnecting = false
+        player.dropTitleIfIdle()
+        idle()
+        assertEquals("Station A", player.mediaMetadata.title)
+    }
+
+    @Test
+    fun urlsNeverEnterTheSessionMetadata() {
+        stations()
+        emitting.emitIcy("Song")
+        idle()
+        val metadata = player.mediaMetadata
+        assertEquals(setOf(ITEM_ID_EXTRA), metadata.extras!!.keySet())
+        assertEquals("m1", metadata.extras!!.getString(ITEM_ID_EXTRA))
+        assertFalse(metadata.toString().contains("example/s"))
     }
 }

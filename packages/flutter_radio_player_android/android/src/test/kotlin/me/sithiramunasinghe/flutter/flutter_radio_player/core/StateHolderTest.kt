@@ -15,6 +15,9 @@ private class FakeView(
     override var playWhenReady: Boolean = false,
     override var isPlaying: Boolean = false,
     override var volume: Float = 1f,
+    override var isIdle: Boolean = false,
+    override var mediaTitle: String? = null,
+    override var mediaTitleItemId: String? = "m1",
 ) : PlayerView {
     override val mediaItemCount: Int get() = ids.size
     override fun mediaIdAt(index: Int): String = ids[index]
@@ -28,14 +31,13 @@ class StateHolderTest {
 
     private fun state(
         revision: Long = 1,
-        nowPlaying: Tagged<String>? = null,
         error: Tagged<RadioPlayerError>? = null,
         reconnecting: Boolean = false,
-    ) = ServiceState(revision, entries, RadioPlayerOptionsInfo(), nowPlaying, error, reconnecting)
+    ) = ServiceState(revision, entries, RadioPlayerOptionsInfo(), error, reconnecting)
 
     @Test
     fun emptyPlayerIsIdleWithItsVolume() {
-        val snapshot = StateHolder().snapshot(FakeView(volume = 0.4f))!!
+        val snapshot = StateHolder("App").snapshot(FakeView(volume = 0.4f))!!
         assertEquals(PlaybackStatus.IDLE, snapshot.status)
         assertEquals(0.4f, snapshot.volume)
         assertNull(snapshot.currentIndex)
@@ -43,7 +45,7 @@ class StateHolderTest {
 
     @Test
     fun timelineAndListMustAgree() {
-        val holder = StateHolder().apply { service = state() }
+        val holder = StateHolder("App").apply { service = state() }
         assertNull(holder.snapshot(FakeView(ids = listOf("m1"))))
         assertNull(holder.snapshot(FakeView(ids = listOf("m2", "m1"))))
         assertEquals(listOf(a, b), holder.snapshot(FakeView(ids = listOf("m1", "m2")))!!.sources)
@@ -51,7 +53,7 @@ class StateHolderTest {
 
     @Test
     fun statusFollowsPlayIntentAndRendering() {
-        val holder = StateHolder().apply { service = state() }
+        val holder = StateHolder("App").apply { service = state() }
         val view = FakeView(ids = listOf("m1", "m2"), currentIndex = 1)
         assertEquals(PlaybackStatus.PAUSED, holder.snapshot(view)!!.status)
         view.playWhenReady = true
@@ -62,42 +64,73 @@ class StateHolderTest {
     }
 
     @Test
-    fun titleAndErrorOnlyForTheirItem() {
-        val holder = StateHolder().apply {
-            service = state(nowPlaying = Tagged("m1", "Song", 1), error = Tagged("m1", networkError, 2))
-        }
+    fun errorOnlyForItsItem() {
+        val holder = StateHolder("App").apply { service = state(error = Tagged("m1", networkError, 2)) }
         val view = FakeView(ids = listOf("m1", "m2"), playWhenReady = true)
         val first = holder.snapshot(view)!!
-        assertEquals("Song", first.nowPlayingTitle)
         assertEquals(networkError, first.error)
         assertEquals(PlaybackStatus.ERROR, first.status)
 
         view.currentIndex = 1
         val second = holder.snapshot(view)!!
-        assertNull(second.nowPlayingTitle)
         assertNull(second.error)
         assertEquals(PlaybackStatus.LOADING, second.status)
     }
 
     @Test
-    fun localClearsHideUntilANewerValueArrives() {
-        val holder = StateHolder().apply {
-            service = state(nowPlaying = Tagged("m1", "Song", 3), error = Tagged("m1", networkError, 4))
-        }
-        val view = FakeView(ids = listOf("m1", "m2"))
-        holder.clearErrorLocally()
-        holder.clearTitleLocally()
-        assertNull(holder.snapshot(view)!!.error)
+    fun nowPlayingIsTheControllerTitleWhenItDiffersFromTheStationTitle() {
+        val holder = StateHolder("App").apply { service = state() }
+        val view = FakeView(ids = listOf("m1", "m2"), mediaTitle = "Song")
+        assertEquals("Song", holder.snapshot(view)!!.nowPlayingTitle)
+        view.mediaTitle = "A"
         assertNull(holder.snapshot(view)!!.nowPlayingTitle)
+        view.mediaTitle = ""
+        assertNull(holder.snapshot(view)!!.nowPlayingTitle)
+        view.mediaTitle = null
+        assertNull(holder.snapshot(view)!!.nowPlayingTitle)
+    }
 
-        holder.service = state(nowPlaying = Tagged("m1", "Next", 5), error = Tagged("m1", networkError, 6))
-        assertEquals("Next", holder.snapshot(view)!!.nowPlayingTitle)
-        assertEquals(networkError, holder.snapshot(view)!!.error)
+    @Test
+    fun theStationTitleIsTheAppNameWhenTheSourceHasNone() {
+        val untitled = RadioSourceInfo("https://c.example/s")
+        val holder = StateHolder("App").apply {
+            service = ServiceState(1, listOf(Entry("m1", untitled)), RadioPlayerOptionsInfo(), null)
+        }
+        val view = FakeView(ids = listOf("m1"), mediaTitle = "App")
+        assertNull(holder.snapshot(view)!!.nowPlayingTitle)
+        view.mediaTitle = "Song"
+        assertEquals("Song", holder.snapshot(view)!!.nowPlayingTitle)
+    }
+
+    @Test
+    fun aTitleOfAnotherItemIsStaleAfterAMaskedSwitch() {
+        val holder = StateHolder("App").apply { service = state() }
+        val view = FakeView(ids = listOf("m1", "m2"), mediaTitle = "Song", currentIndex = 1)
+        assertNull(holder.snapshot(view)!!.nowPlayingTitle)
+        view.mediaTitleItemId = "m2"
+        assertEquals("Song", holder.snapshot(view)!!.nowPlayingTitle)
+    }
+
+    @Test
+    fun aTerminalErrorHidesTheTitle() {
+        val view = FakeView(ids = listOf("m1", "m2"), mediaTitle = "Song")
+        val failed = StateHolder("App").apply { service = state(error = Tagged("m1", networkError, 2)) }
+        assertNull(failed.snapshot(view)!!.nowPlayingTitle)
+        val retrying = StateHolder("App").apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
+        assertEquals("Song", retrying.snapshot(view)!!.nowPlayingTitle)
+    }
+
+    @Test
+    fun idleHidesTheTitleExceptWhileReconnecting() {
+        val view = FakeView(ids = listOf("m1", "m2"), mediaTitle = "Song", isIdle = true)
+        assertNull(StateHolder("App").apply { service = state() }.snapshot(view)!!.nowPlayingTitle)
+        val reconnecting = StateHolder("App").apply { service = state(reconnecting = true) }
+        assertEquals("Song", reconnecting.snapshot(view)!!.nowPlayingTitle)
     }
 
     @Test
     fun reconnectingShowsLoadingWithTheErrorEvenWhileAudioStillPlays() {
-        val holder = StateHolder().apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
+        val holder = StateHolder("App").apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
         val view = FakeView(ids = listOf("m1", "m2"), playWhenReady = true, isPlaying = true)
         val snapshot = holder.snapshot(view)!!
         assertEquals(PlaybackStatus.LOADING, snapshot.status)
@@ -106,7 +139,7 @@ class StateHolderTest {
 
     @Test
     fun pauseHidesTheReconnectAtOnce() {
-        val holder = StateHolder().apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
+        val holder = StateHolder("App").apply { service = state(error = Tagged("m1", networkError, 2), reconnecting = true) }
         val view = FakeView(ids = listOf("m1", "m2"), playWhenReady = false)
         holder.clearErrorLocally()
         val snapshot = holder.snapshot(view)!!
