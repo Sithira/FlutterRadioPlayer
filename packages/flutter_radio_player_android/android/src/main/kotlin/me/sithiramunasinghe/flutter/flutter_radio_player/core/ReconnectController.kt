@@ -138,6 +138,14 @@ internal class ReconnectController(
         removeCallbacks()
     }
 
+    fun isFinite(): Boolean {
+        val player = player()
+        val manifest = player.currentManifest
+        if (manifest is HlsManifest) return manifest.mediaPlaylist.hasEndTag
+        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return false
+        return responses.hasKnownLength(uri)
+    }
+
     private fun endedByCompletion(): Boolean {
         val player = player()
         val manifest = player.currentManifest

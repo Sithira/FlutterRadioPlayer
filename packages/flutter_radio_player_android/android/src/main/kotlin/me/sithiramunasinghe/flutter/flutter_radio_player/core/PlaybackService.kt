@@ -110,7 +110,12 @@ public class PlaybackService : MediaLibraryService() {
         exoPlayer.addListener(playerListener)
         exoPlayer.addAnalyticsListener(analyticsListener)
 
-        policyPlayer = RadioPolicyPlayer(exoPlayer, applicationContext.appLabel(), ::reconnecting)
+        policyPlayer = RadioPolicyPlayer(
+            exoPlayer,
+            applicationContext.appLabel(),
+            isLive = { !reconnect.isFinite() },
+            reconnecting = ::reconnecting,
+        )
         sessionCallback = RadioSessionCallback(packageName, Process.myUid(), sessionHost)
         val builder = MediaLibrarySession.Builder(this, policyPlayer, sessionCallback)
         packageManager.getLaunchIntentForPackage(packageName)?.let { launchIntent ->
@@ -193,6 +198,7 @@ public class PlaybackService : MediaLibraryService() {
             }
         }
         if (autoPlay && entries.isNotEmpty()) {
+            policyPlayer.reloadIfStale()
             if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
             exoPlayer.play()
         }

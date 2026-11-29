@@ -6,6 +6,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.extractor.metadata.icy.IcyInfo
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.PauseClock
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.test.utils.TestExoPlayerBuilder
 import org.junit.After
@@ -31,6 +32,26 @@ private class EmittingPlayer(wrapped: Player) : ForwardingPlayer(wrapped) {
     fun emitIcy(title: String?) = listeners.forEach { it.onMetadata(Metadata(IcyInfo(ByteArray(0), title, null))) }
 
     fun emitPlaybackState(state: Int) = listeners.forEach { it.onPlaybackStateChanged(state) }
+
+    var suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE
+    var stops = 0
+    var prepares = 0
+
+    override fun getPlaybackSuppressionReason() = suppression
+
+    override fun stop() {
+        stops++
+        super.stop()
+    }
+
+    override fun prepare() {
+        prepares++
+    }
+
+    fun emitSuppression(reason: Int) {
+        suppression = reason
+        listeners.forEach { it.onPlaybackSuppressionReasonChanged(reason) }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -39,12 +60,14 @@ class RadioPolicyPlayerTest {
     private lateinit var emitting: EmittingPlayer
     private lateinit var player: RadioPolicyPlayer
     private var reconnecting = false
+    private var live = true
+    private var now = 0L
 
     @Before
     fun setUp() {
         exo = TestExoPlayerBuilder(RuntimeEnvironment.getApplication()).build()
         emitting = EmittingPlayer(exo)
-        player = RadioPolicyPlayer(emitting, "App") { reconnecting }
+        player = RadioPolicyPlayer(emitting, "App", PauseClock({ now }), { live }) { reconnecting }
     }
 
     @After
@@ -242,5 +265,169 @@ class RadioPolicyPlayerTest {
         assertEquals(setOf(ITEM_ID_EXTRA), metadata.extras!!.keySet())
         assertEquals("m1", metadata.extras!!.getString(ITEM_ID_EXTRA))
         assertFalse(metadata.toString().contains("example/s"))
+    }
+
+    private fun playing() {
+        items(1)
+        player.play()
+        idle()
+        assertTrue(exo.playWhenReady)
+    }
+
+    private fun pauseFor(ms: Long) {
+        player.pause()
+        idle()
+        assertFalse(exo.playWhenReady)
+        now += ms
+    }
+
+    private fun resume() {
+        player.play()
+        idle()
+    }
+
+    @Test
+    fun aShortPauseResumesFromTheBuffer() {
+        playing()
+        pauseFor(5_000)
+        resume()
+        assertEquals(0, emitting.stops)
+        assertEquals(0, emitting.prepares)
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test
+    fun aLongPauseReloadsTheLiveStreamOnResume() {
+        playing()
+        pauseFor(35_000)
+        assertEquals(0, emitting.stops)
+        resume()
+        assertEquals(1, emitting.stops)
+        assertEquals(1, emitting.prepares)
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test
+    fun exactlyThirtySecondsStillResumesFromTheBuffer() {
+        playing()
+        pauseFor(30_000)
+        resume()
+        assertEquals(0, emitting.stops)
+    }
+
+    @Test
+    fun aFiniteSourceResumesWhereItWasPaused() {
+        playing()
+        live = false
+        pauseFor(35_000)
+        live = true
+        resume()
+        assertEquals(0, emitting.stops)
+        assertEquals(0, emitting.prepares)
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test
+    fun finitenessIsReadWhenThePauseBegins() {
+        playing()
+        live = false
+        player.pause()
+        idle()
+        live = true
+        now += 35_000
+        resume()
+        assertEquals(0, emitting.stops)
+    }
+
+    @Test
+    fun aResumeWhileReconnectingDoesNotReload() {
+        playing()
+        pauseFor(35_000)
+        reconnecting = true
+        resume()
+        assertEquals(0, emitting.stops)
+    }
+
+    @Test
+    fun aPauseFromAnotherCauseKeepsTheEarliestStart() {
+        playing()
+        emitting.emitSuppression(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+        now += 20_000
+        pauseFor(15_000)
+        resume()
+        assertEquals(1, emitting.stops)
+    }
+
+    @Test
+    fun aLongTransientFocusLossReloadsWhenItEnds() {
+        playing()
+        emitting.emitSuppression(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+        now += 35_000
+        assertEquals(0, emitting.stops)
+        emitting.emitSuppression(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+        assertEquals(1, emitting.stops)
+        assertEquals(1, emitting.prepares)
+        assertTrue(exo.playWhenReady)
+    }
+
+    @Test
+    fun aShortTransientFocusLossDoesNotReload() {
+        playing()
+        emitting.emitSuppression(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+        now += 5_000
+        emitting.emitSuppression(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+        assertEquals(0, emitting.stops)
+    }
+
+    @Test
+    fun anExoPlayerPauseForAudioFocusOrNoiseCountsAsAPause() {
+        playing()
+        exo.playWhenReady = false
+        idle()
+        now += 35_000
+        resume()
+        assertEquals(1, emitting.stops)
+    }
+
+    @Test
+    fun aPrepareFromIdleWhilePausedRestartsTheClock() {
+        playing()
+        pauseFor(40_000)
+        player.prepare()
+        idle()
+        now += 5_000
+        resume()
+        assertEquals(0, emitting.stops)
+    }
+
+    @Test
+    fun aNewSourceForgetsThePause() {
+        playing()
+        pauseFor(40_000)
+        exo.setMediaItems(listOf(MediaItem.Builder().setMediaId("other").setUri("https://o.example/s").build()))
+        idle()
+        resume()
+        assertEquals(0, emitting.stops)
+    }
+
+    @Test
+    fun theTitleSurvivesAShortPause() {
+        stations()
+        emitting.emitIcy("Song")
+        exo.playWhenReady = true
+        idle()
+        pauseFor(5_000)
+        assertEquals("Song", player.mediaMetadata.title)
+        resume()
+        assertEquals("Song", player.mediaMetadata.title)
+    }
+
+    @Test
+    fun resumingTwiceDoesNotReloadTwice() {
+        playing()
+        pauseFor(35_000)
+        resume()
+        resume()
+        assertEquals(1, emitting.stops)
     }
 }

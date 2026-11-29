@@ -15,6 +15,8 @@ internal class ResponseTracker {
 
     private val latestByUri = ConcurrentHashMap<Uri, Response>()
 
+    fun hasKnownLength(uri: Uri): Boolean = latestByUri[uri]?.declaredLength?.let { it != C.LENGTH_UNSET.toLong() } ?: false
+
     fun isCompleteKnownLength(uri: Uri): Boolean {
         val response = latestByUri[uri] ?: return false
         return response.declaredLength != C.LENGTH_UNSET.toLong() && response.bytesRead >= response.declaredLength

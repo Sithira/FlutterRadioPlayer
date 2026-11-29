@@ -1,6 +1,7 @@
 package me.sithiramunasinghe.flutter.flutter_radio_player.core
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
@@ -11,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.PauseClock
 
 /**
  * The session's player: ExoPlayer plus the plugin's playback policies.
@@ -28,6 +30,8 @@ internal const val ITEM_ID_EXTRA = "frp.itemId"
 internal class RadioPolicyPlayer(
     private val player: Player,
     private val appName: String,
+    private val pauseClock: PauseClock = PauseClock(SystemClock::elapsedRealtime),
+    private val isLive: () -> Boolean = { true },
     private val reconnecting: () -> Boolean = { false },
 ) : ForwardingSimpleBasePlayer(player) {
 
@@ -40,15 +44,23 @@ internal class RadioPolicyPlayer(
 
     private var icyTitle: String? = null
     private var icyMediaId: String? = null
+    private var liveAtPause = true
 
     init {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (icyMediaId != mediaItem?.mediaId) {
                     icyMediaId = mediaItem?.mediaId
+                    pauseClock.resumed()
                     clearTitle()
                 }
             }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) syncPause()
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = syncPause()
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (player.playerError == null) dropTitleIfIdle()
@@ -69,6 +81,24 @@ internal class RadioPolicyPlayer(
             }
         })
     }
+
+    private fun syncPause() {
+        if (player.playWhenReady && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            reloadIfStale()
+        } else {
+            if (!pauseClock.isPaused()) liveAtPause = isLive()
+            pauseClock.paused()
+        }
+    }
+
+    /** Reloads a live stream that was paused for more than the threshold, so it resumes live and not from the stale buffer. */
+    fun reloadIfStale() {
+        val reload = !reconnecting() && (pauseClock.isStale() && liveAtPause || endedLive())
+        pauseClock.resumed()
+        if (reload) reloadPlayer(player)
+    }
+
+    private fun endedLive() = player.playbackState == Player.STATE_ENDED && isLive()
 
     /** A reconnect reload passes through idle and keeps the title; a failed idle waits for the reconnect decision. */
     fun dropTitleIfIdle() {
@@ -115,6 +145,16 @@ internal class RadioPolicyPlayer(
             .setAll(index < player.mediaItemCount - 1, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT)
             .setAll(index > 0, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
             .build()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (playWhenReady) reloadIfStale()
+        return super.handleSetPlayWhenReady(playWhenReady)
+    }
+
+    override fun handlePrepare(): ListenableFuture<*> {
+        if (player.playbackState == Player.STATE_IDLE) pauseClock.reloaded()
+        return super.handlePrepare()
     }
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> = Futures.immediateVoidFuture()
