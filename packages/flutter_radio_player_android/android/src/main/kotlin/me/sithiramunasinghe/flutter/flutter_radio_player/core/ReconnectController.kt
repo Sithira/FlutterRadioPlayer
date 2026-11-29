@@ -132,6 +132,9 @@ internal class ReconnectController(
         if (wasReconnecting && stopPlayer) player().stop()
     }
 
+    fun onBackgroundRestricted() =
+        fail(RadioPlayerError(RadioPlayerErrorCode.BACKGROUND_RESTRICTED, "The system did not allow the playback service to run in the foreground"))
+
     fun release() {
         ownPauses = 0
         reconnecting = false

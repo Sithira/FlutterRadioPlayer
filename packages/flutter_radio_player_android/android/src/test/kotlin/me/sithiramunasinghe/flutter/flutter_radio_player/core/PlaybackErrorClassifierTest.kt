@@ -132,4 +132,12 @@ class PlaybackErrorClassifierTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun anInvalidSourceIsFatalAndNotRetried() {
+        val error = androidx.media3.exoplayer.ExoPlaybackException.createForSource(InvalidSourceException(), PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        val classification = classify(error)
+        assertEquals(RadioPlayerErrorCode.INVALID_SOURCE, classification.code)
+        assertTrue(!classification.retryable)
+    }
 }

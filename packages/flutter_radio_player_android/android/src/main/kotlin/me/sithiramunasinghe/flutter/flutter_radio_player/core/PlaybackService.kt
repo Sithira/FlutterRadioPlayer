@@ -16,20 +16,21 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession.ControllerInfo
+import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionResult
+import me.sithiramunasinghe.flutter.flutter_radio_player.R
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerError
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerErrorCode
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioPlayerOptionsInfo
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.api.RadioSourceInfo
+import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.resolveIconResource
 import me.sithiramunasinghe.flutter.flutter_radio_player.core.logic.selectSource
 import java.io.IOException
 
@@ -45,6 +46,8 @@ public class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
 
     private var entries: List<Entry> = emptyList()
+    @Volatile
+    private var sourcesByMediaId: Map<String, RadioSourceInfo> = emptyMap()
     @Volatile
     private var options = RadioPlayerOptionsInfo()
     private var revision = 0L
@@ -96,11 +99,12 @@ public class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         reconnect.giveUpAfterMs = options.reconnectGiveUpAfterMillis
-        val dataSourceFactory = DefaultDataSource.Factory(this).setTransferListener(reconnect.transferListener)
+        val mediaSourceFactory = PerItemMediaSourceFactory(
+            sourceFor = { mediaId -> sourcesByMediaId[mediaId] },
+            dataSourceFactoryFor = { headers -> trackedDataSourceFactory(this, headers, reconnect) },
+        ).setLoadErrorHandlingPolicy(reconnect.loadErrorPolicy)
         exoPlayer = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(reconnect.responses.decorate(dataSourceFactory)).setLoadErrorHandlingPolicy(reconnect.loadErrorPolicy),
-            )
+            .setMediaSourceFactory(mediaSourceFactory)
             .setStuckBufferingDetectionTimeoutMs(STUCK_BUFFERING_TIMEOUT_MS)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setPauseAtEndOfMediaItems(true)
@@ -125,11 +129,23 @@ public class PlaybackService : MediaLibraryService() {
         }
         session = builder.build()
 
-        val notificationProvider = DefaultMediaNotificationProvider(this)
-        notificationProvider.setSmallIcon(packageManager.getApplicationInfo(packageName, 0).icon)
-        setMediaNotificationProvider(notificationProvider)
+        applyNotificationIcon()
+        setListener(foregroundListener)
 
         ServiceLiveness.started()
+    }
+
+    private fun applyNotificationIcon() {
+        val icon = resolveIconResource(
+            name = options.notificationIcon,
+            lookup = { name, type -> resources.getIdentifier(name, type, packageName) },
+            bundled = R.drawable.ic_radio_notification,
+        )
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(icon) })
+    }
+
+    private val foregroundListener = object : MediaSessionService.Listener {
+        override fun onForegroundServiceStartNotAllowedException() = reconnect.onBackgroundRestricted()
     }
 
     override fun onGetSession(controllerInfo: ControllerInfo): MediaLibrarySession? = session
@@ -140,6 +156,7 @@ public class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         ServiceLiveness.stopped()
+        clearListener()
         reconnect.release()
         handler.removeCallbacksAndMessages(null)
         exoPlayer.removeListener(playerListener)
@@ -157,7 +174,12 @@ public class PlaybackService : MediaLibraryService() {
             this@PlaybackService.setSources(Wire.sources(args), Wire.initialIndex(args), Wire.autoPlay(args))
 
         override fun setOptions(args: Bundle): SessionResult {
+            val previousIcon = options.notificationIcon
             options = Wire.options(args)
+            if (options.notificationIcon != previousIcon) {
+                applyNotificationIcon()
+                triggerNotificationUpdate()
+            }
             reconnect.giveUpAfterMs = options.reconnectGiveUpAfterMillis
             policyPlayer.wrapAround = options.wrapAround
             return published()
@@ -186,6 +208,7 @@ public class PlaybackService : MediaLibraryService() {
                 exoPlayer.stop()
                 exoPlayer.clearMediaItems()
                 entries = emptyList()
+                sourcesByMediaId = emptyMap()
                 clearTagged()
             }
             selection.keepStream -> keepCurrent(sources, oldIndex!!, index)
@@ -193,6 +216,7 @@ public class PlaybackService : MediaLibraryService() {
                 exoPlayer.pause()
                 exoPlayer.stop()
                 entries = sources.map { Entry(newMediaId(), it) }
+                sourcesByMediaId = entries.associate { it.mediaId to it.source }
                 exoPlayer.setMediaItems(entries.map(::mediaItem), index, C.TIME_UNSET)
                 clearTagged()
             }
@@ -210,6 +234,7 @@ public class PlaybackService : MediaLibraryService() {
         val newEntries = sources.mapIndexed { i, source ->
             if (i == index) Entry(kept.mediaId, source) else Entry(newMediaId(), source)
         }
+        sourcesByMediaId = newEntries.associate { it.mediaId to it.source }
         if (current + 1 < exoPlayer.mediaItemCount) exoPlayer.removeMediaItems(current + 1, exoPlayer.mediaItemCount)
         if (current > 0) exoPlayer.removeMediaItems(0, current)
         exoPlayer.addMediaItems(0, newEntries.subList(0, index).map(::mediaItem))

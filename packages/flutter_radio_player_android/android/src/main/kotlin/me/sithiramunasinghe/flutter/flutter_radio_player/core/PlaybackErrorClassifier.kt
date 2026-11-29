@@ -11,6 +11,7 @@ internal class Classification(val code: RadioPlayerErrorCode, val retryable: Boo
 
 internal fun classify(error: PlaybackException): Classification {
     val status = httpStatusOf(error)
+    if (causes(error).any { it is InvalidSourceException }) return Classification(RadioPlayerErrorCode.INVALID_SOURCE, retryable = false)
     if (causes(error).any { it is StuckPlayerException }) return Classification(RadioPlayerErrorCode.UNKNOWN, retryable = true)
     return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->

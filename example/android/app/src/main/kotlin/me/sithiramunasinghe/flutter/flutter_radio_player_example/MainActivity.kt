@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
             "text" to extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             "sessionTitle" to metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
             "sessionArtist" to metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+            "smallIcon" to notification.notification.smallIcon?.let { resources.getResourceEntryName(it.resId) },
         )
     }
 }

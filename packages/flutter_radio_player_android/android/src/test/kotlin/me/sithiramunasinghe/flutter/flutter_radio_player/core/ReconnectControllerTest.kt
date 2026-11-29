@@ -248,6 +248,16 @@ class ReconnectControllerTest {
     }
 
     @Test
+    fun aRefusedForegroundStartIsFatalAndParksThePlayer() {
+        start()
+        pumpUntil { player.playbackState == Player.STATE_READY }
+        controller.onBackgroundRestricted()
+        pumpUntil { !player.playWhenReady }
+        assertEquals(listOf("gaveUp:BACKGROUND_RESTRICTED:false"), events)
+        assertEquals(Player.STATE_IDLE, player.playbackState)
+    }
+
+    @Test
     fun reloadFromIdleAfterAFatalErrorPlaysAgain() {
         script = { n -> if (n == 1) MockResponse().setResponseCode(404) else liveStream() }
         start()

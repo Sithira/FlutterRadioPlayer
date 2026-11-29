@@ -213,7 +213,7 @@ class RadioPolicyPlayerTest {
     @Test
     fun theOverlayNamesTheItemItBelongsTo() {
         stations()
-        exo.seekToDefaultPosition(1)
+        player.seekToDefaultPosition(1)
         idle()
         assertEquals("m2", player.mediaMetadata.extras!!.getString(ITEM_ID_EXTRA))
     }
