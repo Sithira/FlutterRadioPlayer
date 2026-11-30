@@ -201,7 +201,7 @@ public final class RadioPlayerCore: NSObject {
 
     private func loadItem(url: URL) {
         let item = AVPlayerItem(url: url)
-        let output = AVPlayerItemMetadataOutput(identifiers: nil)
+        let output = AVPlayerItemMetadataOutput(identifiers: titleMetadataIdentifiers.map(\.rawValue))
         output.setDelegate(self, queue: .main)
         item.add(output)
         metadataOutput = output
@@ -463,9 +463,9 @@ extension RadioPlayerCore: AVPlayerItemMetadataOutputPushDelegate {
         didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
         from track: AVPlayerItemTrack?
     ) {
-        let title = groups.lazy.flatMap(\.items).compactMap(\.stringValue).first { !$0.isEmpty }
+        let title = groups.lazy.flatMap(\.items).compactMap { streamTitle(identifier: $0.identifier, value: $0.stringValue) }.first
         MainActor.assumeIsolated {
-            guard let title, output === self.metadataOutput else { return }
+            guard let title, output === self.metadataOutput, title != self.nowPlayingTitle else { return }
             self.nowPlayingTitle = title
             self.publishNowPlaying(reloadArtwork: false)
             self.commit()

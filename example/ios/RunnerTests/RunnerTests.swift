@@ -1,3 +1,4 @@
+import AVFoundation
 import MediaPlayer
 import XCTest
 
@@ -60,6 +61,27 @@ class SharedTablesTests: XCTestCase {
             )
             XCTAssertEqual(status(of: facts).rawValue, testCase["expected"] as! String, testCase["name"] as! String)
         }
+    }
+}
+
+class MetadataTitleTests: XCTestCase {
+    func testStreamTitleIsKeptAndTrimmed() {
+        XCTAssertEqual(streamTitle(identifier: .icyMetadataStreamTitle, value: "Artist - Song"), "Artist - Song")
+        XCTAssertEqual(streamTitle(identifier: .icyMetadataStreamTitle, value: "  Song \n"), "Song")
+    }
+
+    func testOtherIdentifiersAreRejected() {
+        let junk = "&artist=Add&title=A1&album=B"
+        XCTAssertNil(streamTitle(identifier: .icyMetadataStreamURL, value: junk))
+        XCTAssertNil(streamTitle(identifier: .id3MetadataTitleDescription, value: "Song"))
+        XCTAssertNil(streamTitle(identifier: .id3MetadataLeadPerformer, value: "Artist"))
+        XCTAssertNil(streamTitle(identifier: nil, value: "Song"))
+    }
+
+    func testEmptyAndWhitespaceAreRejected() {
+        XCTAssertNil(streamTitle(identifier: .icyMetadataStreamTitle, value: ""))
+        XCTAssertNil(streamTitle(identifier: .icyMetadataStreamTitle, value: " \t\n"))
+        XCTAssertNil(streamTitle(identifier: .icyMetadataStreamTitle, value: nil))
     }
 }
 
