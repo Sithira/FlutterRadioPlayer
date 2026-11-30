@@ -45,6 +45,9 @@ public final class RadioPlayerCore: NSObject {
     private var playerObservations: [NSKeyValueObservation] = []
 
     private var scheduler = ReconnectScheduler(clock: { ProcessInfo.processInfo.systemUptime })
+    private var pauseClock = PauseClock(clock: { ProcessInfo.processInfo.systemUptime })
+    private var finiteProbe: StreamProbe?
+    private var probedFinite: Bool?
     private var reconnecting = false
     private var reloadWork: DispatchWorkItem?
     private var stableWork: DispatchWorkItem?
@@ -132,6 +135,7 @@ public final class RadioPlayerCore: NSObject {
         playIntent = false
         cancelReconnect()
         player.pause()
+        startPauseClock()
         return commit()
     }
 
@@ -203,6 +207,7 @@ public final class RadioPlayerCore: NSObject {
         error = nil
         scheduler.reset()
         activateSession()
+        reloadIfStale()
         if item == nil || item?.status == .failed || itemEnded {
             guard let url = playableURL(source.url) else {
                 closeStream()
@@ -214,6 +219,40 @@ public final class RadioPlayerCore: NSObject {
             loadItem(url: url, source: source)
         }
         player.play()
+    }
+
+    private func startPauseClock() {
+        guard item != nil, !pauseClock.isPaused else { return }
+        pauseClock.paused()
+        probeFiniteness()
+    }
+
+    private func probeFiniteness() {
+        guard let item, !item.duration.isNumeric, !hasMetadataTrack(item),
+              let source = currentSource, let url = playableURL(source.url) else { return }
+        let headers = probeHeaders(source.headers, allowUnsupported: options.allowUnsupportedHeaders)
+        finiteProbe = StreamProbe(url: url, headers: headers) { [weak self] finite in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, item === self.item else { return }
+                    self.finiteProbe = nil
+                    self.probedFinite = finite
+                }
+            }
+        }
+    }
+
+    private func hasMetadataTrack(_ item: AVPlayerItem) -> Bool {
+        item.tracks.contains { $0.assetTrack?.mediaType == .metadata }
+    }
+
+    private func reloadIfStale() {
+        defer { pauseClock.resumed() }
+        guard let item, pauseClock.isStale else { return }
+        let live = isLiveSource(duration: item.duration, hasMetadataTrack: hasMetadataTrack(item), probedFinite: probedFinite)
+        guard reloadsOnResume(stale: pauseClock.isStale, live: live) else { return }
+        nowPlayingTitle = nil
+        reloadCurrentItem()
     }
 
     /// Closes the current item and creates a new one for the current source. The play
@@ -243,6 +282,8 @@ public final class RadioPlayerCore: NSObject {
         itemEnded = false
         loggedHTTPStatus = nil
         self.item = item
+        probedFinite = nil
+        pauseClock.resumed()
         player.replaceCurrentItem(with: item)
         publishNowPlaying(reloadArtwork: true)
     }
@@ -288,6 +329,10 @@ public final class RadioPlayerCore: NSObject {
         stallWork = nil
         endProbe?.cancel()
         endProbe = nil
+        finiteProbe?.cancel()
+        finiteProbe = nil
+        probedFinite = nil
+        pauseClock.resumed()
         metadataOutput = nil
         item = nil
         itemEnded = false
@@ -454,7 +499,7 @@ public final class RadioPlayerCore: NSObject {
     private func lose(_ failure: RadioPlayerError, retryable: Bool) {
         stallWork?.cancel()
         stallWork = nil
-        guard playIntent else {
+        guard playIntent, !interrupted else {
             discardItem()
             commit()
             return
@@ -543,6 +588,7 @@ public final class RadioPlayerCore: NSObject {
                     guard self.playIntent else { return }
                     self.interrupted = true
                     self.player.pause()
+                    self.startPauseClock()
                 case .ended:
                     let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
                     if self.interrupted && self.playIntent && shouldResume {

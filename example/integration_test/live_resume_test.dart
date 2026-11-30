@@ -57,6 +57,9 @@ void _expectNeverIdleOrError(List<RadioPlayerState> seen) {
   }
 }
 
+int _playerRequests() =>
+    server.requests.where((r) => r.headers.containsKey('icy-metadata')).length;
+
 int _seconds(String title) => int.parse(title.substring(2));
 
 void main() {
@@ -170,14 +173,14 @@ void main() {
     server.setFinite(180);
     await _start();
     await Future<void>.delayed(const Duration(seconds: 3));
-    final requests = server.requestCount;
+    final requests = _playerRequests();
     await _pausedFor(const Duration(seconds: 35));
     final seen = await _recordWhile(() async {
       await player.play();
       await _audible();
       await Future<void>.delayed(const Duration(seconds: 4));
     });
-    expect(server.requestCount, requests);
+    expect(_playerRequests(), requests);
     expect(player.state.status, PlaybackStatus.playing);
     _expectNeverIdleOrError(seen);
   }, timeout: const Timeout(Duration(minutes: 2)));

@@ -695,7 +695,6 @@ void main() {
             int.parse(live.nowPlaying!.title.substring(2));
         expect(behind, lessThan(15));
       },
-      skip: _iosUntil('FRP5-075: reload after a long pause'),
       timeout: const Timeout(Duration(minutes: 2)),
     );
   });

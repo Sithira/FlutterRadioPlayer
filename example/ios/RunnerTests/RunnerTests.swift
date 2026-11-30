@@ -155,6 +155,94 @@ class ReconnectSchedulerTests: XCTestCase {
     }
 }
 
+class PauseClockTests: XCTestCase {
+    private var now: TimeInterval = 1_000
+    private lazy var clock = PauseClock(clock: { [unowned self] in now })
+
+    func testThresholdIsThirtySeconds() {
+        XCTAssertEqual(liveResumeAfter, 30)
+    }
+
+    func testNeverPausedIsNeverStale() {
+        now += 600
+        XCTAssertFalse(clock.isPaused)
+        XCTAssertFalse(clock.isStale)
+    }
+
+    func testExactlyThirtySecondsIsNotStaleAndAMillisecondMoreIs() {
+        clock.paused()
+        now += 30
+        XCTAssertFalse(clock.isStale)
+        now += 0.001
+        XCTAssertTrue(clock.isStale)
+    }
+
+    func testASecondPauseCauseKeepsTheEarliestStart() {
+        clock.paused()
+        now += 20
+        clock.paused()
+        now += 11
+        XCTAssertTrue(clock.isStale)
+    }
+
+    func testResumingClearsThePause() {
+        clock.paused()
+        now += 60
+        clock.resumed()
+        XCTAssertFalse(clock.isPaused)
+        XCTAssertFalse(clock.isStale)
+    }
+
+    func testAFreshLoadWhilePausedRestartsTheClock() {
+        clock.paused()
+        now += 40
+        clock.reloaded()
+        XCTAssertTrue(clock.isPaused)
+        XCTAssertFalse(clock.isStale)
+        now += 31
+        XCTAssertTrue(clock.isStale)
+    }
+
+    func testAFreshLoadWhilePlayingDoesNotStartAPause() {
+        clock.reloaded()
+        XCTAssertFalse(clock.isPaused)
+    }
+
+    func testTheClockRunsAgainAfterAResume() {
+        clock.paused()
+        now += 40
+        clock.resumed()
+        clock.paused()
+        now += 5
+        XCTAssertFalse(clock.isStale)
+    }
+}
+
+class LiveResumeDecisionTests: XCTestCase {
+    private let finite = CMTime(seconds: 3, preferredTimescale: 600)
+
+    func testEndedHlsPlaylistIsFinite() {
+        XCTAssertFalse(isLiveSource(duration: finite, hasMetadataTrack: false, probedFinite: nil))
+        XCTAssertFalse(isLiveSource(duration: finite, hasMetadataTrack: true, probedFinite: false))
+    }
+
+    func testIcyMetadataMakesAProgressiveStreamLive() {
+        XCTAssertTrue(isLiveSource(duration: .indefinite, hasMetadataTrack: true, probedFinite: nil))
+    }
+
+    func testProgressiveWithoutMetadataFollowsTheProbe() {
+        XCTAssertFalse(isLiveSource(duration: .indefinite, hasMetadataTrack: false, probedFinite: true))
+        XCTAssertTrue(isLiveSource(duration: .indefinite, hasMetadataTrack: false, probedFinite: false))
+        XCTAssertTrue(isLiveSource(duration: .indefinite, hasMetadataTrack: false, probedFinite: nil))
+    }
+
+    func testOnlyAStaleLiveSourceReloads() {
+        XCTAssertTrue(reloadsOnResume(stale: true, live: true))
+        XCTAssertFalse(reloadsOnResume(stale: true, live: false))
+        XCTAssertFalse(reloadsOnResume(stale: false, live: true))
+    }
+}
+
 class StreamEndTests: XCTestCase {
     private let finite = CMTime(seconds: 3, preferredTimescale: 600)
 
