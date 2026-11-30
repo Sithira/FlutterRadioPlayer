@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_radio_player/flutter_radio_player.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +66,7 @@ void main() {
     await player.setOptions(
       const RadioPlayerOptions(
         reconnect: ReconnectPolicy(giveUpAfter: Duration(seconds: 20)),
+        ios: IosOptions(allowUnsupportedHeaders: true),
       ),
     );
   });
@@ -207,6 +210,38 @@ void main() {
         expect(r.headers['user-agent'], 'FrpAgent/1.0', reason: r.path);
       }
     });
+
+    test('iOS sends only the documented headers unless opted in', () async {
+      const headers = {
+        _token: 'secret',
+        'User-Agent': 'FrpAgent/1.0',
+        'Cookie': 'sid=1',
+      };
+      Future<IcyRequest> firstRequest(String path) async {
+        await player.setSources([
+          RadioSource(url: server.url(path), headers: headers),
+        ], autoPlay: true);
+        await _audible();
+        await _settle();
+        return server.requests.firstWhere((r) => r.path == path);
+      }
+
+      await player.setOptions(const RadioPlayerOptions());
+      final without = await firstRequest('/ios-off');
+      expect(without.headers['user-agent'], contains('FrpAgent/1.0'));
+      expect(without.headers['cookie'], contains('sid=1'));
+      expect(without.headers[_token], isNull);
+
+      await player.setOptions(
+        const RadioPlayerOptions(
+          ios: IosOptions(allowUnsupportedHeaders: true),
+        ),
+      );
+      final withOptIn = await firstRequest('/ios-on');
+      expect(withOptIn.headers['user-agent'], contains('FrpAgent/1.0'));
+      expect(withOptIn.headers['cookie'], contains('sid=1'));
+      expect(withOptIn.headers[_token], 'secret');
+    }, skip: !Platform.isIOS);
 
     test(
       'hold for dumpsys',

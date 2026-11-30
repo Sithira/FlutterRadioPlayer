@@ -215,6 +215,7 @@ void main() {
       expect(options.reconnect.giveUpAfter, const Duration(minutes: 5));
       expect(options.android.stopOnTaskRemoved, isTrue);
       expect(options.android.notificationIcon, isNull);
+      expect(options.ios.allowUnsupportedHeaders, isFalse);
       expect(ReconnectPolicy.none.giveUpAfter, Duration.zero);
     });
 
@@ -244,6 +245,18 @@ void main() {
           stopOnTaskRemoved: false,
           notificationIcon: 'ic_radio',
         ),
+      );
+      expect(
+        options.copyWith(ios: const IosOptions(allowUnsupportedHeaders: true)),
+        isNot(options),
+      );
+      expect(
+        const IosOptions().copyWith(allowUnsupportedHeaders: true),
+        const IosOptions(allowUnsupportedHeaders: true),
+      );
+      expect(
+        const IosOptions(allowUnsupportedHeaders: true).copyWith(),
+        const IosOptions(allowUnsupportedHeaders: true),
       );
     });
   });

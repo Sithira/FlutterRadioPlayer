@@ -185,3 +185,38 @@ class RadioPlayerCoreTests: XCTestCase {
     }
 
 }
+
+class AssetOptionsTests: XCTestCase {
+    private let url = URL(string: "https://radio.example/stream")!
+    private let headers = ["User-Agent": "FrpAgent/1.0", "cookie": "sid=1; theme=dark", "X-Token": "secret"]
+
+    func testDocumentedKeysCarryUserAgentAndCookies() throws {
+        let options = try XCTUnwrap(assetOptions(url: url, headers: headers, allowUnsupported: false))
+        if #available(iOS 16.0, *) {
+            XCTAssertEqual(options[AVURLAssetHTTPUserAgentKey] as? String, "FrpAgent/1.0")
+        }
+        let cookies = try XCTUnwrap(options[AVURLAssetHTTPCookiesKey] as? [HTTPCookie])
+        XCTAssertEqual(cookies.map(\.name), ["sid", "theme"])
+        XCTAssertEqual(cookies.map(\.value), ["1", "dark"])
+        XCTAssertEqual(cookies.map(\.domain), ["radio.example", "radio.example"])
+        XCTAssertEqual(cookies.map(\.path), ["/", "/"])
+        XCTAssertNil(options["AVURLAssetHTTPHeaderFieldsKey"])
+        XCTAssertEqual(unsentHeaderNames(headers, allowUnsupported: false), ["X-Token"])
+    }
+
+    func testOtherHeadersOnlyIsNil() {
+        XCTAssertNil(assetOptions(url: url, headers: ["X-Token": "secret"], allowUnsupported: false))
+    }
+
+    func testOptInSendsEveryHeaderThroughHeaderFields() throws {
+        let options = try XCTUnwrap(assetOptions(url: url, headers: headers, allowUnsupported: true))
+        XCTAssertEqual(options["AVURLAssetHTTPHeaderFieldsKey"] as? [String: String], headers)
+        XCTAssertEqual(options.count, 1)
+        XCTAssertEqual(unsentHeaderNames(headers, allowUnsupported: true), [])
+    }
+
+    func testNoHeadersIsNil() {
+        XCTAssertNil(assetOptions(url: url, headers: [:], allowUnsupported: false))
+        XCTAssertNil(assetOptions(url: url, headers: [:], allowUnsupported: true))
+    }
+}

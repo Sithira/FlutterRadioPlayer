@@ -11,6 +11,7 @@ class RadioPlayerOptions {
     this.wrapAround = true,
     this.reconnect = const ReconnectPolicy(),
     this.android = const AndroidOptions(),
+    this.ios = const IosOptions(),
   });
 
   /// Whether `next` and `previous` wrap at the ends of the list. When `false`
@@ -23,16 +24,21 @@ class RadioPlayerOptions {
   /// Android-only options; ignored on iOS.
   final AndroidOptions android;
 
+  /// iOS-only options; ignored on Android.
+  final IosOptions ios;
+
   /// Returns a copy with the given fields replaced.
   RadioPlayerOptions copyWith({
     bool? wrapAround,
     ReconnectPolicy? reconnect,
     AndroidOptions? android,
+    IosOptions? ios,
   }) {
     return RadioPlayerOptions(
       wrapAround: wrapAround ?? this.wrapAround,
       reconnect: reconnect ?? this.reconnect,
       android: android ?? this.android,
+      ios: ios ?? this.ios,
     );
   }
 
@@ -42,15 +48,16 @@ class RadioPlayerOptions {
       other is RadioPlayerOptions &&
           wrapAround == other.wrapAround &&
           reconnect == other.reconnect &&
-          android == other.android;
+          android == other.android &&
+          ios == other.ios;
 
   @override
-  int get hashCode => Object.hash(wrapAround, reconnect, android);
+  int get hashCode => Object.hash(wrapAround, reconnect, android, ios);
 
   @override
   String toString() =>
       'RadioPlayerOptions(wrapAround: $wrapAround, '
-      'reconnect: $reconnect, android: $android)';
+      'reconnect: $reconnect, android: $android, ios: $ios)';
 }
 
 /// Reconnect behaviour after a retryable failure (`network`, `timeout`,
@@ -119,4 +126,40 @@ class AndroidOptions {
   String toString() =>
       'AndroidOptions(stopOnTaskRemoved: $stopOnTaskRemoved, '
       'notificationIcon: $notificationIcon)';
+}
+
+/// iOS-only options.
+@immutable
+class IosOptions {
+  /// Creates iOS options.
+  const IosOptions({this.allowUnsupportedHeaders = false});
+
+  /// Whether to send every `RadioSource.headers` entry through
+  /// `AVURLAssetHTTPHeaderFieldsKey`. Apple says this key is not a supported
+  /// API, so it may stop working in a future iOS release.
+  ///
+  /// When `false`, only `User-Agent` (iOS 16 and later) and `Cookie` are sent,
+  /// through Apple's documented asset options; other headers are dropped.
+  final bool allowUnsupportedHeaders;
+
+  /// Returns a copy with the given fields replaced.
+  IosOptions copyWith({bool? allowUnsupportedHeaders}) {
+    return IosOptions(
+      allowUnsupportedHeaders:
+          allowUnsupportedHeaders ?? this.allowUnsupportedHeaders,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IosOptions &&
+          allowUnsupportedHeaders == other.allowUnsupportedHeaders;
+
+  @override
+  int get hashCode => allowUnsupportedHeaders.hashCode;
+
+  @override
+  String toString() =>
+      'IosOptions(allowUnsupportedHeaders: $allowUnsupportedHeaders)';
 }

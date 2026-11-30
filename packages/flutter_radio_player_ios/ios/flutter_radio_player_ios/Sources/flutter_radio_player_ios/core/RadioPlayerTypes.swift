@@ -67,9 +67,12 @@ public struct RadioPlayerOptionsInfo: Sendable, Equatable {
     /// Seconds.
     public var reconnectGiveUpAfter: TimeInterval
 
-    public init(wrapAround: Bool = true, reconnectGiveUpAfter: TimeInterval = 300) {
+    public var allowUnsupportedHeaders: Bool
+
+    public init(wrapAround: Bool = true, reconnectGiveUpAfter: TimeInterval = 300, allowUnsupportedHeaders: Bool = false) {
         self.wrapAround = wrapAround
         self.reconnectGiveUpAfter = reconnectGiveUpAfter
+        self.allowUnsupportedHeaders = allowUnsupportedHeaders
     }
 }
 

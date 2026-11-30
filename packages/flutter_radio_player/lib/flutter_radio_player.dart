@@ -5,6 +5,7 @@ library;
 export 'package:flutter_radio_player_platform_interface/flutter_radio_player_platform_interface.dart'
     show
         AndroidOptions,
+        IosOptions,
         NowPlayingInfo,
         PlaybackStatus,
         RadioPlayerError,

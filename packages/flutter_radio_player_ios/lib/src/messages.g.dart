@@ -306,6 +306,7 @@ class RadioPlayerOptionsMessage {
     required this.reconnectGiveUpAfterMillis,
     required this.androidStopOnTaskRemoved,
     this.androidNotificationIcon,
+    required this.iosAllowUnsupportedHeaders,
   });
 
   bool wrapAround;
@@ -316,12 +317,15 @@ class RadioPlayerOptionsMessage {
 
   String? androidNotificationIcon;
 
+  bool iosAllowUnsupportedHeaders;
+
   List<Object?> _toList() {
     return <Object?>[
       wrapAround,
       reconnectGiveUpAfterMillis,
       androidStopOnTaskRemoved,
       androidNotificationIcon,
+      iosAllowUnsupportedHeaders,
     ];
   }
 
@@ -335,6 +339,7 @@ class RadioPlayerOptionsMessage {
       reconnectGiveUpAfterMillis: result[1]! as int,
       androidStopOnTaskRemoved: result[2]! as bool,
       androidNotificationIcon: result[3] as String?,
+      iosAllowUnsupportedHeaders: result[4]! as bool,
     );
   }
 
@@ -347,7 +352,7 @@ class RadioPlayerOptionsMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(wrapAround, other.wrapAround) && _deepEquals(reconnectGiveUpAfterMillis, other.reconnectGiveUpAfterMillis) && _deepEquals(androidStopOnTaskRemoved, other.androidStopOnTaskRemoved) && _deepEquals(androidNotificationIcon, other.androidNotificationIcon);
+    return _deepEquals(wrapAround, other.wrapAround) && _deepEquals(reconnectGiveUpAfterMillis, other.reconnectGiveUpAfterMillis) && _deepEquals(androidStopOnTaskRemoved, other.androidStopOnTaskRemoved) && _deepEquals(androidNotificationIcon, other.androidNotificationIcon) && _deepEquals(iosAllowUnsupportedHeaders, other.iosAllowUnsupportedHeaders);
   }
 
   @override
@@ -356,7 +361,7 @@ class RadioPlayerOptionsMessage {
 
   @override
   String toString() {
-    return 'RadioPlayerOptionsMessage(wrapAround: $wrapAround, reconnectGiveUpAfterMillis: $reconnectGiveUpAfterMillis, androidStopOnTaskRemoved: $androidStopOnTaskRemoved, androidNotificationIcon: $androidNotificationIcon)';
+    return 'RadioPlayerOptionsMessage(wrapAround: $wrapAround, reconnectGiveUpAfterMillis: $reconnectGiveUpAfterMillis, androidStopOnTaskRemoved: $androidStopOnTaskRemoved, androidNotificationIcon: $androidNotificationIcon, iosAllowUnsupportedHeaders: $iosAllowUnsupportedHeaders)';
   }
 }
 

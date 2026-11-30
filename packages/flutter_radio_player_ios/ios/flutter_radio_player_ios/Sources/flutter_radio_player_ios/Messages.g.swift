@@ -363,6 +363,7 @@ struct RadioPlayerOptionsMessage: Hashable, CustomStringConvertible {
   var reconnectGiveUpAfterMillis: Int64
   var androidStopOnTaskRemoved: Bool
   var androidNotificationIcon: String? = nil
+  var iosAllowUnsupportedHeaders: Bool
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -371,12 +372,14 @@ struct RadioPlayerOptionsMessage: Hashable, CustomStringConvertible {
     let reconnectGiveUpAfterMillis = pigeonVar_list[1] as! Int64
     let androidStopOnTaskRemoved = pigeonVar_list[2] as! Bool
     let androidNotificationIcon: String? = nilOrValue(pigeonVar_list[3])
+    let iosAllowUnsupportedHeaders = pigeonVar_list[4] as! Bool
 
     return RadioPlayerOptionsMessage(
       wrapAround: wrapAround,
       reconnectGiveUpAfterMillis: reconnectGiveUpAfterMillis,
       androidStopOnTaskRemoved: androidStopOnTaskRemoved,
-      androidNotificationIcon: androidNotificationIcon
+      androidNotificationIcon: androidNotificationIcon,
+      iosAllowUnsupportedHeaders: iosAllowUnsupportedHeaders
     )
   }
   func toList() -> [Any?] {
@@ -385,13 +388,14 @@ struct RadioPlayerOptionsMessage: Hashable, CustomStringConvertible {
       reconnectGiveUpAfterMillis,
       androidStopOnTaskRemoved,
       androidNotificationIcon,
+      iosAllowUnsupportedHeaders,
     ]
   }
   static func == (lhs: RadioPlayerOptionsMessage, rhs: RadioPlayerOptionsMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.wrapAround, rhs.wrapAround) && MessagesPigeonInternal.deepEquals(lhs.reconnectGiveUpAfterMillis, rhs.reconnectGiveUpAfterMillis) && MessagesPigeonInternal.deepEquals(lhs.androidStopOnTaskRemoved, rhs.androidStopOnTaskRemoved) && MessagesPigeonInternal.deepEquals(lhs.androidNotificationIcon, rhs.androidNotificationIcon)
+    return MessagesPigeonInternal.deepEquals(lhs.wrapAround, rhs.wrapAround) && MessagesPigeonInternal.deepEquals(lhs.reconnectGiveUpAfterMillis, rhs.reconnectGiveUpAfterMillis) && MessagesPigeonInternal.deepEquals(lhs.androidStopOnTaskRemoved, rhs.androidStopOnTaskRemoved) && MessagesPigeonInternal.deepEquals(lhs.androidNotificationIcon, rhs.androidNotificationIcon) && MessagesPigeonInternal.deepEquals(lhs.iosAllowUnsupportedHeaders, rhs.iosAllowUnsupportedHeaders)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -400,10 +404,11 @@ struct RadioPlayerOptionsMessage: Hashable, CustomStringConvertible {
     MessagesPigeonInternal.deepHash(value: reconnectGiveUpAfterMillis, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: androidStopOnTaskRemoved, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: androidNotificationIcon, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: iosAllowUnsupportedHeaders, hasher: &hasher)
   }
 
   public var description: String {
-    return "RadioPlayerOptionsMessage(wrapAround: \(String(describing: wrapAround)), reconnectGiveUpAfterMillis: \(String(describing: reconnectGiveUpAfterMillis)), androidStopOnTaskRemoved: \(String(describing: androidStopOnTaskRemoved)), androidNotificationIcon: \(String(describing: androidNotificationIcon)))"
+    return "RadioPlayerOptionsMessage(wrapAround: \(String(describing: wrapAround)), reconnectGiveUpAfterMillis: \(String(describing: reconnectGiveUpAfterMillis)), androidStopOnTaskRemoved: \(String(describing: androidStopOnTaskRemoved)), androidNotificationIcon: \(String(describing: androidNotificationIcon)), iosAllowUnsupportedHeaders: \(String(describing: iosAllowUnsupportedHeaders)))"
   }
 }
 

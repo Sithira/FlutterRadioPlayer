@@ -44,6 +44,7 @@ class RadioPlayerOptionsMessage {
   late int reconnectGiveUpAfterMillis;
   late bool androidStopOnTaskRemoved;
   late String? androidNotificationIcon;
+  late bool iosAllowUnsupportedHeaders;
 }
 
 @HostApi()

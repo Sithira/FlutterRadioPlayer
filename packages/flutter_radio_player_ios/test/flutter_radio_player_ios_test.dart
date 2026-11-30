@@ -106,10 +106,7 @@ void main() {
 
   test('registerWith installs the iOS implementation', () {
     FlutterRadioPlayerIos.registerWith();
-    expect(
-      FlutterRadioPlayerPlatform.instance,
-      isA<FlutterRadioPlayerIos>(),
-    );
+    expect(FlutterRadioPlayerPlatform.instance, isA<FlutterRadioPlayerIos>());
   });
 
   group('mapping', () {
@@ -201,12 +198,18 @@ void main() {
             stopOnTaskRemoved: false,
             notificationIcon: 'ic_radio',
           ),
+          ios: IosOptions(allowUnsupportedHeaders: true),
         ),
       );
       expect(options.wrapAround, isFalse);
       expect(options.reconnectGiveUpAfterMillis, 90000);
       expect(options.androidStopOnTaskRemoved, isFalse);
       expect(options.androidNotificationIcon, 'ic_radio');
+      expect(options.iosAllowUnsupportedHeaders, isTrue);
+      expect(
+        optionsToMessage(const RadioPlayerOptions()).iosAllowUnsupportedHeaders,
+        isFalse,
+      );
     });
   });
 

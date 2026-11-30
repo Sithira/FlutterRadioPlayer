@@ -34,6 +34,7 @@ public final class RadioPlayerCore: NSObject {
     private var nowPlayingTitle: String?
     private var error: RadioPlayerError?
     private var options = RadioPlayerOptionsInfo()
+    private var sourcesLoggedForDroppedHeaders: Set<String> = []
 
     private var item: AVPlayerItem?
     private var itemStatusObservation: NSKeyValueObservation?
@@ -194,13 +195,18 @@ public final class RadioPlayerCore: NSObject {
                 playIntent = false
                 return
             }
-            loadItem(url: url)
+            loadItem(url: url, source: source)
         }
         player.play()
     }
 
-    private func loadItem(url: URL) {
-        let item = AVPlayerItem(url: url)
+    private func loadItem(url: URL, source: RadioSourceInfo) {
+        logDroppedHeaders(of: source)
+        let asset = AVURLAsset(
+            url: url,
+            options: assetOptions(url: url, headers: source.headers, allowUnsupported: options.allowUnsupportedHeaders)
+        )
+        let item = AVPlayerItem(asset: asset)
         let output = AVPlayerItemMetadataOutput(identifiers: titleMetadataIdentifiers.map(\.rawValue))
         output.setDelegate(self, queue: .main)
         item.add(output)
@@ -211,6 +217,14 @@ public final class RadioPlayerCore: NSObject {
         self.item = item
         player.replaceCurrentItem(with: item)
         publishNowPlaying(reloadArtwork: true)
+    }
+
+    private func logDroppedHeaders(of source: RadioSourceInfo) {
+        #if DEBUG
+        let dropped = unsentHeaderNames(source.headers, allowUnsupported: options.allowUnsupportedHeaders)
+        guard !dropped.isEmpty, sourcesLoggedForDroppedHeaders.insert(source.id).inserted else { return }
+        NSLog("RadioPlayer: headers not sent for source %@ (IosOptions.allowUnsupportedHeaders is off): %@", source.id, dropped.joined(separator: ", "))
+        #endif
     }
 
     private func closeStream() {

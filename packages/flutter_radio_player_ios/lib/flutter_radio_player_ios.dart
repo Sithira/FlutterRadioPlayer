@@ -129,4 +129,5 @@ RadioPlayerOptionsMessage optionsToMessage(RadioPlayerOptions options) =>
       reconnectGiveUpAfterMillis: options.reconnect.giveUpAfter.inMilliseconds,
       androidStopOnTaskRemoved: options.android.stopOnTaskRemoved,
       androidNotificationIcon: options.android.notificationIcon,
+      iosAllowUnsupportedHeaders: options.ios.allowUnsupportedHeaders,
     );

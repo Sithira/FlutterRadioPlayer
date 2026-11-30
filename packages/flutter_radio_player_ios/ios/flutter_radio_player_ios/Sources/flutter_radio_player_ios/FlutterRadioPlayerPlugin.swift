@@ -34,7 +34,8 @@ public final class FlutterRadioPlayerPlugin: NSObject, FlutterPlugin, RadioPlaye
         run(completion) { core in
             core.setOptions(RadioPlayerOptionsInfo(
                 wrapAround: options.wrapAround,
-                reconnectGiveUpAfter: TimeInterval(options.reconnectGiveUpAfterMillis) / 1000
+                reconnectGiveUpAfter: TimeInterval(options.reconnectGiveUpAfterMillis) / 1000,
+                allowUnsupportedHeaders: options.iosAllowUnsupportedHeaders
             ))
         }
     }
