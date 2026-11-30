@@ -8,6 +8,8 @@ import UIKit
 /// the snapshot after the command; observers get that snapshot first.
 @MainActor
 public final class RadioPlayerCore: NSObject {
+    private let stallTimeout: TimeInterval = 15
+
     private static var shared: RadioPlayerCore?
 
     /// Posted synchronously on the main thread when the shared player is created;
@@ -26,7 +28,7 @@ public final class RadioPlayerCore: NSObject {
     /// The shared player if one exists; never creates it.
     public static var existing: RadioPlayerCore? { shared }
 
-    private let player = AVPlayer()
+    private var player = AVPlayer()
     private var sources: [RadioSourceInfo] = []
     private var currentIndex: Int?
     private var playIntent = false
@@ -37,8 +39,18 @@ public final class RadioPlayerCore: NSObject {
     private var sourcesLoggedForDroppedHeaders: Set<String> = []
 
     private var item: AVPlayerItem?
+    private var itemEnded = false
     private var itemStatusObservation: NSKeyValueObservation?
-    private var timeControlObservation: NSKeyValueObservation?
+    private var itemNotificationTokens: [NSObjectProtocol] = []
+    private var playerObservations: [NSKeyValueObservation] = []
+
+    private var scheduler = ReconnectScheduler(clock: { ProcessInfo.processInfo.systemUptime })
+    private var reconnecting = false
+    private var reloadWork: DispatchWorkItem?
+    private var stableWork: DispatchWorkItem?
+    private var stallWork: DispatchWorkItem?
+    private var loggedHTTPStatus: Int?
+    private var endProbe: StreamProbe?
     private var metadataOutput: AVPlayerItemMetadataOutput?
     private var sessionActive = false
     private var remoteCommandsRegistered = false
@@ -51,13 +63,10 @@ public final class RadioPlayerCore: NSObject {
     private override init() {
         super.init()
         player.volume = 1
-        timeControlObservation = player.observe(\.timeControlStatus) { [weak self] _, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.timeControlChanged() } }
-        }
+        observePlayer()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(interruption(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         center.addObserver(self, selector: #selector(routeChange(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
-        center.addObserver(self, selector: #selector(failedToPlayToEnd(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
     }
 
     // MARK: Public API
@@ -121,7 +130,7 @@ public final class RadioPlayerCore: NSObject {
     public func pause() -> RadioPlayerSnapshot {
         guard !sources.isEmpty else { return commit() }
         playIntent = false
-        error = nil
+        cancelReconnect()
         player.pause()
         return commit()
     }
@@ -184,20 +193,36 @@ public final class RadioPlayerCore: NSObject {
 
     private func startPlayback() {
         guard let source = currentSource else { return }
+        if reconnecting {
+            playIntent = true
+            interrupted = false
+            return
+        }
         playIntent = true
         interrupted = false
         error = nil
+        scheduler.reset()
         activateSession()
-        if item == nil || item?.status == .failed {
-            closeStream()
+        if item == nil || item?.status == .failed || itemEnded {
             guard let url = playableURL(source.url) else {
+                closeStream()
                 error = RadioPlayerError(code: .invalidSource, message: "Invalid source URL: \(source.url)")
                 playIntent = false
                 return
             }
+            closeStream()
             loadItem(url: url, source: source)
         }
         player.play()
+    }
+
+    /// Closes the current item and creates a new one for the current source. The play
+    /// intent, the ICY title and a pending reconnect error are kept.
+    func reloadCurrentItem() {
+        guard let source = currentSource, let url = playableURL(source.url) else { return }
+        discardItem()
+        loadItem(url: url, source: source)
+        if playIntent { player.play() }
     }
 
     private func loadItem(url: URL, source: RadioSourceInfo) {
@@ -214,9 +239,36 @@ public final class RadioPlayerCore: NSObject {
         itemStatusObservation = item.observe(\.status) { [weak self] item, _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemStatusChanged(item) } }
         }
+        observeNotifications(of: item)
+        itemEnded = false
+        loggedHTTPStatus = nil
         self.item = item
         player.replaceCurrentItem(with: item)
         publishNowPlaying(reloadArtwork: true)
+    }
+
+    private func observeNotifications(of item: AVPlayerItem) {
+        let center = NotificationCenter.default
+        itemNotificationTokens = [
+            center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: nil) { [weak self] notification in
+                guard let item = notification.object as? AVPlayerItem else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemPlayedToEnd(item) } }
+            },
+            center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: nil) { [weak self] notification in
+                guard let item = notification.object as? AVPlayerItem else { return }
+                let underlying = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemFailedToPlayToEnd(item, underlying: underlying) } }
+            },
+            center.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: nil) { [weak self] notification in
+                guard let item = notification.object as? AVPlayerItem else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemStalled(item) } }
+            },
+            center.addObserver(forName: .AVPlayerItemNewErrorLogEntry, object: item, queue: nil) { [weak self] notification in
+                guard let item = notification.object as? AVPlayerItem else { return }
+                let status = item.errorLog()?.events.last(where: { $0.errorStatusCode != 0 })?.errorStatusCode
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemLoggedError(item, httpStatus: status) } }
+            },
+        ]
     }
 
     private func logDroppedHeaders(of source: RadioSourceInfo) {
@@ -227,15 +279,26 @@ public final class RadioPlayerCore: NSObject {
         #endif
     }
 
-    private func closeStream() {
+    private func discardItem() {
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
+        itemNotificationTokens.forEach(NotificationCenter.default.removeObserver)
+        itemNotificationTokens = []
+        stallWork?.cancel()
+        stallWork = nil
+        endProbe?.cancel()
+        endProbe = nil
         metadataOutput = nil
         item = nil
-        nowPlayingTitle = nil
-        error = nil
+        itemEnded = false
         player.pause()
         player.replaceCurrentItem(with: nil)
+    }
+
+    private func closeStream() {
+        cancelReconnect()
+        discardItem()
+        nowPlayingTitle = nil
     }
 
     private func turnOff() {
@@ -244,31 +307,228 @@ public final class RadioPlayerCore: NSObject {
         deactivateSession()
     }
 
-    private func itemStatusChanged(_ item: AVPlayerItem) {
-        guard item === self.item, item.status == .failed else { return }
-        fail(with: item.error)
+    private func cancelReconnect() {
+        reconnecting = false
+        reloadWork?.cancel()
+        reloadWork = nil
+        stableWork?.cancel()
+        stableWork = nil
+        scheduler.reset()
+        error = nil
     }
 
-    private func fail(with underlying: Error?) {
-        error = mapError(underlying)
+    private func observePlayer() {
+        playerObservations = [
+            player.observe(\.timeControlStatus) { [weak self] _, _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.timeControlChanged() } }
+            },
+            player.observe(\.reasonForWaitingToPlay) { [weak self] _, _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.timeControlChanged() } }
+            },
+            player.observe(\.status) { [weak self] observed, _ in
+                guard observed.status == .failed else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.playerFailed(observed) } }
+            },
+        ]
+    }
+
+    private func playerFailed(_ failed: AVPlayer) {
+        guard failed === player else { return }
+        let volume = player.volume
+        playerObservations.forEach { $0.invalidate() }
+        playerObservations = []
+        discardItem()
+        player = AVPlayer()
+        player.volume = volume
+        observePlayer()
+        guard playIntent else {
+            commit()
+            return
+        }
+        lose(RadioPlayerError(code: .unknown, message: "The audio player failed"), retryable: true)
+    }
+
+    private func itemStatusChanged(_ changed: AVPlayerItem) {
+        guard changed === item else { return }
+        switch changed.status {
+        case .failed:
+            lose(changed.error)
+        case .readyToPlay:
+            reconnectProgress()
+            commit()
+        default:
+            break
+        }
+    }
+
+    private func itemFailedToPlayToEnd(_ failed: AVPlayerItem, underlying: Error?) {
+        guard failed === item else { return }
+        lose(underlying ?? failed.error)
+    }
+
+    private func itemPlayedToEnd(_ ended: AVPlayerItem) {
+        guard ended === item else { return }
+        let hasMetadataTrack = ended.tracks.contains { $0.assetTrack?.mediaType == .metadata }
+        switch streamEnd(duration: ended.duration, hasMetadataTrack: hasMetadataTrack) {
+        case .stop:
+            stopAtEnd()
+        case .reconnect:
+            streamEnded()
+        case .probe:
+            probeStreamLength(of: ended)
+        }
+    }
+
+    private func stopAtEnd() {
+        itemEnded = true
+        playIntent = false
+        player.pause()
         commit()
+    }
+
+    private func streamEnded() {
+        lose(RadioPlayerError(code: .network, message: "The stream ended"), retryable: true)
+    }
+
+    private func probeStreamLength(of ended: AVPlayerItem) {
+        guard let source = currentSource, let url = playableURL(source.url) else { return streamEnded() }
+        let headers = probeHeaders(source.headers, allowUnsupported: options.allowUnsupportedHeaders)
+        endProbe = StreamProbe(url: url, headers: headers) { [weak self] finite in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, ended === self.item else { return }
+                    self.endProbe = nil
+                    if finite { self.stopAtEnd() } else { self.streamEnded() }
+                }
+            }
+        }
+    }
+
+    private func itemStalled(_ stalled: AVPlayerItem) {
+        guard stalled === item else { return }
+        evaluateStall()
+    }
+
+    private func itemLoggedError(_ logged: AVPlayerItem, httpStatus: Int?) {
+        guard logged === item, let httpStatus else { return }
+        loggedHTTPStatus = httpStatus
+    }
+
+    private var isStalled: Bool {
+        playIntent && !interrupted && item?.status == .readyToPlay
+            && player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+    }
+
+    private func evaluateStall() {
+        guard isStalled else {
+            stallWork?.cancel()
+            stallWork = nil
+            return
+        }
+        guard stallWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.stallTimedOut() }
+        }
+        stallWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + stallTimeout, execute: work)
+    }
+
+    private func stallTimedOut() {
+        stallWork = nil
+        guard isStalled else { return }
+        if let status = loggedHTTPStatus {
+            let classification = failureClassification(httpStatus: status)
+            lose(RadioPlayerError(code: .httpStatus, message: "HTTP \(status) while the stream was stalled"), retryable: classification.retryable)
+        } else {
+            lose(RadioPlayerError(code: .timeout, message: "Playback stalled"), retryable: true)
+        }
+    }
+
+    private func lose(_ error: Error?) {
+        let classification = failureClassification(of: error)
+        let description = (error as NSError?)?.localizedDescription ?? ""
+        let failure = RadioPlayerError(code: classification.code, message: description.isEmpty ? "Playback failed" : description)
+        lose(failure, retryable: classification.retryable)
+    }
+
+    private func lose(_ failure: RadioPlayerError, retryable: Bool) {
+        stallWork?.cancel()
+        stallWork = nil
+        guard playIntent else {
+            discardItem()
+            commit()
+            return
+        }
+        guard retryable, reloadWork == nil else {
+            if !retryable { giveUp(with: failure) }
+            return
+        }
+        guard let delay = scheduler.nextDelay(giveUpAfter: options.reconnectGiveUpAfter) else {
+            giveUp(with: failure)
+            return
+        }
+        stableWork?.cancel()
+        stableWork = nil
+        discardItem()
+        reconnecting = true
+        error = failure
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.reconnectNow() }
+        }
+        reloadWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        commit()
+    }
+
+    private func giveUp(with failure: RadioPlayerError) {
+        reloadWork?.cancel()
+        reloadWork = nil
+        stableWork?.cancel()
+        stableWork = nil
+        scheduler.reset()
+        reconnecting = false
+        playIntent = false
+        discardItem()
+        error = failure
+        commit()
+    }
+
+    private func reconnectNow() {
+        reloadWork = nil
+        guard reconnecting else { return }
+        reloadCurrentItem()
+        commit()
+    }
+
+    private func reconnectProgress() {
+        guard reconnecting, isRendering, stableWork == nil else { return }
+        scheduler.connected()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.reconnectStabilityCheck() }
+        }
+        stableWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (scheduler.remainingUntilStable ?? 0), execute: work)
+    }
+
+    private func reconnectStabilityCheck() {
+        stableWork = nil
+        guard reconnecting else { return }
+        guard isRendering, scheduler.isStable else { return reconnectProgress() }
+        reconnecting = false
+        error = nil
+        scheduler.reset()
+        commit()
+    }
+
+    private var isRendering: Bool {
+        item?.status == .readyToPlay && player.timeControlStatus == .playing
     }
 
     private func timeControlChanged() {
-        if player.timeControlStatus == .playing, error != nil { error = nil }
         updatePlaybackRate()
+        evaluateStall()
+        reconnectProgress()
         commit()
-    }
-
-    @objc private nonisolated func failedToPlayToEnd(_ notification: Notification) {
-        let item = notification.object as? AVPlayerItem
-        let underlying = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated {
-                guard let item, item === self.item else { return }
-                self.fail(with: underlying ?? item.error)
-            }
-        }
     }
 
     @objc private nonisolated func interruption(_ notification: Notification) {
@@ -311,10 +571,10 @@ public final class RadioPlayerCore: NSObject {
     private func makeSnapshot() -> RadioPlayerSnapshot {
         let facts = PlayerFacts(
             hasSources: !sources.isEmpty,
-            reconnectPending: false,
+            reconnectPending: reconnecting,
             failed: error != nil,
             playRequested: playIntent && !interrupted,
-            rendering: item != nil && player.timeControlStatus == .playing
+            rendering: isRendering
         )
         return RadioPlayerSnapshot(
             status: status(of: facts),
@@ -485,32 +745,4 @@ extension RadioPlayerCore: AVPlayerItemMetadataOutputPushDelegate {
             self.commit()
         }
     }
-}
-
-private let networkErrorCodes: Set<Int> = [
-    NSURLErrorNotConnectedToInternet,
-    NSURLErrorNetworkConnectionLost,
-    NSURLErrorCannotConnectToHost,
-    NSURLErrorCannotFindHost,
-    NSURLErrorDNSLookupFailed,
-]
-
-func mapError(_ error: Error?) -> RadioPlayerError {
-    var current = error as NSError?
-    var code = RadioPlayerErrorCode.unknown
-    while let candidate = current {
-        if candidate.domain == NSURLErrorDomain {
-            if candidate.code == NSURLErrorTimedOut {
-                code = .timeout
-                break
-            }
-            if networkErrorCodes.contains(candidate.code) {
-                code = .network
-                break
-            }
-        }
-        current = candidate.userInfo[NSUnderlyingErrorKey] as? NSError
-    }
-    let description = (error as NSError?)?.localizedDescription ?? ""
-    return RadioPlayerError(code: code, message: description.isEmpty ? "Playback failed" : description)
 }

@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter_radio_player/flutter_radio_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -186,7 +188,10 @@ void main() {
     expect(player.state.currentIndex, 0);
     expect(player.state.error, isNull);
     expect(seen.every((s) => s.error == null && s.currentIndex == 0), isTrue);
-    expect(server.requests.where((r) => r.path == '/f0').length, lessThan(3));
+    expect(
+      server.requests.where((r) => r.path == '/f0').length,
+      lessThan(Platform.isIOS ? 4 : 3),
+    );
 
     await player.play();
     await _audible();

@@ -4,13 +4,24 @@ import XCTest
 
 @testable import flutter_radio_player_ios
 
-private func fixture(_ name: String) throws -> [[String: Any]] {
+private func fixture(_ name: String, section: String = "cases") throws -> [[String: Any]] {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
     let data = try Data(contentsOf: root.appendingPathComponent("test_fixtures/\(name)"))
     let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    return try XCTUnwrap(json["cases"] as? [[String: Any]])
+    return try XCTUnwrap(json[section] as? [[String: Any]])
+}
+
+private func errorChain(_ entries: [[String: Any]]) -> NSError {
+    var error: NSError?
+    for entry in entries.reversed() {
+        var info: [String: Any] = [:]
+        if let description = entry["description"] as? String { info["NSDescription"] = description }
+        if let error { info[NSUnderlyingErrorKey] = error }
+        error = NSError(domain: entry["domain"] as! String, code: entry["code"] as! Int, userInfo: info)
+    }
+    return error!
 }
 
 private func sources(_ value: Any?) -> [RadioSourceInfo] {
@@ -49,6 +60,16 @@ class SharedTablesTests: XCTestCase {
         }
     }
 
+    func testIOSErrorCases() throws {
+        for testCase in try fixture("error_cases.json", section: "ios") {
+            let name = testCase["name"] as! String
+            let classification = failureClassification(of: errorChain(testCase["chain"] as! [[String: Any]]))
+            XCTAssertEqual(classification.code.rawValue, testCase["expectedCode"] as? String, name)
+            XCTAssertEqual(classification.retryable, testCase["retryable"] as? Bool, name)
+            XCTAssertEqual(classification.httpStatus, testCase["expectedStatus"] as? Int, name)
+        }
+    }
+
     func testStatusCases() throws {
         for testCase in try fixture("status_cases.json") {
             let inputs = testCase["inputs"] as! [String: Bool]
@@ -61,6 +82,125 @@ class SharedTablesTests: XCTestCase {
             )
             XCTAssertEqual(status(of: facts).rawValue, testCase["expected"] as! String, testCase["name"] as! String)
         }
+    }
+}
+
+class ReconnectSchedulerTests: XCTestCase {
+    private var now: TimeInterval = 0
+    private lazy var scheduler = ReconnectScheduler(clock: { [unowned self] in now })
+
+    private func delaysUntilGiveUp(_ giveUpAfter: TimeInterval) -> [TimeInterval] {
+        var delays: [TimeInterval] = []
+        while let delay = scheduler.nextDelay(giveUpAfter: giveUpAfter) {
+            delays.append(delay)
+            now += delay
+        }
+        return delays
+    }
+
+    func testBackoffDoublesFromOneSecondAndCapsAtThirty() {
+        XCTAssertEqual(Array(delaysUntilGiveUp(600).prefix(7)), [1, 2, 4, 8, 16, 30, 30])
+    }
+
+    func testLastDelayIsClampedToWhatRemainsOfTheBudget() {
+        XCTAssertEqual(delaysUntilGiveUp(20), [1, 2, 4, 8, 5])
+    }
+
+    func testBudgetIsMeasuredFromTheFirstFailure() {
+        _ = scheduler.nextDelay(giveUpAfter: 10)
+        now += 9.999
+        XCTAssertEqual(try XCTUnwrap(scheduler.nextDelay(giveUpAfter: 10)), 0.001, accuracy: 0.0001)
+        now += 0.001
+        XCTAssertNil(scheduler.nextDelay(giveUpAfter: 10))
+    }
+
+    func testBudgetIsCappedAtNineMinutes() {
+        XCTAssertEqual(delaysUntilGiveUp(30 * 60).reduce(0, +), maxReconnectBudget, accuracy: 0.0001)
+    }
+
+    func testZeroBudgetGivesUpAtOnce() {
+        XCTAssertNil(scheduler.nextDelay(giveUpAfter: 0))
+    }
+
+    func testStaysExhaustedUntilReset() {
+        _ = delaysUntilGiveUp(5)
+        XCTAssertNil(scheduler.nextDelay(giveUpAfter: 5))
+        scheduler.reset()
+        XCTAssertEqual(scheduler.nextDelay(giveUpAfter: 5), 1)
+    }
+
+    func testResetRestartsTheBackoff() {
+        _ = scheduler.nextDelay(giveUpAfter: 60)
+        _ = scheduler.nextDelay(giveUpAfter: 60)
+        scheduler.reset()
+        XCTAssertEqual(scheduler.nextDelay(giveUpAfter: 60), 1)
+    }
+
+    func testConnectionIsStableOnlyAfterTheStableWindowWithoutAnotherFailure() {
+        _ = scheduler.nextDelay(giveUpAfter: 60)
+        scheduler.connected()
+        XCTAssertTrue(scheduler.hasConnected)
+        now += 2.999
+        XCTAssertFalse(scheduler.isStable)
+        now += 0.001
+        XCTAssertTrue(scheduler.isStable)
+        _ = scheduler.nextDelay(giveUpAfter: 60)
+        XCTAssertFalse(scheduler.hasConnected)
+        XCTAssertFalse(scheduler.isStable)
+    }
+
+    func testConnectionWithoutALossIsIgnored() {
+        XCTAssertFalse(scheduler.connected())
+        XCTAssertFalse(scheduler.hasConnected)
+    }
+}
+
+class StreamEndTests: XCTestCase {
+    private let finite = CMTime(seconds: 3, preferredTimescale: 600)
+
+    func testNumericDurationStopsAtItsEnd() {
+        XCTAssertEqual(streamEnd(duration: finite, hasMetadataTrack: false), .stop)
+        XCTAssertEqual(streamEnd(duration: finite, hasMetadataTrack: true), .stop)
+    }
+
+    func testIndefiniteDurationWithIcyMetadataIsLive() {
+        XCTAssertEqual(streamEnd(duration: .indefinite, hasMetadataTrack: true), .reconnect)
+        XCTAssertEqual(streamEnd(duration: .invalid, hasMetadataTrack: true), .reconnect)
+        XCTAssertEqual(streamEnd(duration: .positiveInfinity, hasMetadataTrack: true), .reconnect)
+    }
+
+    func testIndefiniteDurationWithoutMetadataAsksTheServer() {
+        XCTAssertEqual(streamEnd(duration: .indefinite, hasMetadataTrack: false), .probe)
+    }
+
+    private func response(status: Int = 200, length: Int?, type: String = "audio/mpeg", headers: [String: String] = [:]) -> HTTPURLResponse {
+        var fields = headers
+        fields["Content-Type"] = type
+        if let length { fields["Content-Length"] = String(length) }
+        return HTTPURLResponse(url: URL(string: "http://radio.example/s")!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!
+    }
+
+    func testResponseWithLengthAndNoIcyHeadersIsFinite() {
+        XCTAssertTrue(isFiniteResponse(response(length: 48_000)))
+    }
+
+    func testResponseWithoutLengthIsLive() {
+        XCTAssertFalse(isFiniteResponse(response(length: nil)))
+    }
+
+    func testIcyHeadersMakeAResponseLiveEvenWithALength() {
+        XCTAssertFalse(isFiniteResponse(response(length: 48_000, headers: ["icy-name": "Radio"])))
+    }
+
+    func testPlaylistsAndErrorsAreNotFinite() {
+        XCTAssertFalse(isFiniteResponse(response(length: 300, type: "application/vnd.apple.mpegurl")))
+        XCTAssertFalse(isFiniteResponse(response(status: 503, length: 0)))
+    }
+
+    func testProbeSendsOnlyDocumentedHeadersUnlessOptedIn() {
+        let headers = ["User-Agent": "A", "cookie": "s=1", "X-Token": "t"]
+        XCTAssertEqual(Set(probeHeaders(headers, allowUnsupported: false).keys), ["User-Agent", "cookie"])
+        XCTAssertEqual(probeHeaders(headers, allowUnsupported: true), headers)
     }
 }
 

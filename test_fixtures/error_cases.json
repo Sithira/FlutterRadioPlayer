@@ -1,5 +1,5 @@
 {
-  "_schema": "Playback failure classification (5.0 plan rows 10 and 18, V16). `android` cases are synthetic: errorCode is a PlaybackException constant name, httpStatus builds an InvalidResponseCodeException cause, stuck builds a StuckPlayerException cause. `androidReal` cases run against a local server and assert the real exception chain; scenario is one of http-404, http-403, http-503, connection-refused, read-timeout, html-body. expectedCode is a RadioPlayerErrorCode name; retryable says whether the failure goes through reconnect (true) or is published as error at once (false).",
+  "_schema": "Playback failure classification (5.0 plan rows 10 and 18, V16). `android` cases are synthetic: errorCode is a PlaybackException constant name, httpStatus builds an InvalidResponseCodeException cause, stuck builds a StuckPlayerException cause. `androidReal` cases run against a local server and assert the real exception chain; scenario is one of http-404, http-403, http-503, connection-refused, read-timeout, html-body. expectedCode is a RadioPlayerErrorCode name; retryable says whether the failure goes through reconnect (true) or is published as error at once (false). `ios` cases are NSError chains measured on the iOS 26.4 simulator (V16): chain lists the errors from the top-level one down through NSUnderlyingErrorKey; description is the NSDescription of the CoreMedia error when it has one; expectedStatus is the HTTP status read from the chain, when there is one.",
   "android": [
     {"name": "http 404", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 404, "expectedCode": "httpStatus", "retryable": false},
     {"name": "http 403", "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS", "httpStatus": 403, "expectedCode": "httpStatus", "retryable": false},
@@ -32,5 +32,29 @@
     {"scenario": "connection-refused", "errorCode": "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", "expectedCode": "network", "retryable": true},
     {"scenario": "read-timeout", "errorCode": "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT", "expectedCode": "timeout", "retryable": true},
     {"scenario": "html-body", "errorCode": "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED", "expectedCode": "unsupportedFormat", "retryable": false}
+  ],
+  "ios": [
+    {"name": "http 404", "chain": [{"domain": "NSURLErrorDomain", "code": -1100}, {"domain": "NSOSStatusErrorDomain", "code": -12938}], "expectedCode": "httpStatus", "expectedStatus": 404, "retryable": false},
+    {"name": "http 404 with text", "chain": [{"domain": "NSURLErrorDomain", "code": -1100}, {"domain": "CoreMediaErrorDomain", "code": -12938, "description": "HTTP 404: Not Found"}], "expectedCode": "httpStatus", "expectedStatus": 404, "retryable": false},
+    {"name": "http 401", "chain": [{"domain": "NSURLErrorDomain", "code": -1100}, {"domain": "NSOSStatusErrorDomain", "code": -16840}], "expectedCode": "httpStatus", "expectedStatus": 401, "retryable": false},
+    {"name": "http 410", "chain": [{"domain": "NSURLErrorDomain", "code": -1100}, {"domain": "NSOSStatusErrorDomain", "code": -12668}], "expectedCode": "httpStatus", "expectedStatus": 410, "retryable": false},
+    {"name": "http 429", "chain": [{"domain": "NSURLErrorDomain", "code": -1100}, {"domain": "NSOSStatusErrorDomain", "code": -16845}], "expectedCode": "httpStatus", "expectedStatus": 429, "retryable": false},
+    {"name": "http 500", "chain": [{"domain": "NSURLErrorDomain", "code": -1008}, {"domain": "CoreMediaErrorDomain", "code": -16847, "description": "HTTP 500: Internal Server Error"}], "expectedCode": "httpStatus", "expectedStatus": 500, "retryable": true},
+    {"name": "http 501", "chain": [{"domain": "NSURLErrorDomain", "code": -1008}, {"domain": "NSOSStatusErrorDomain", "code": -16846}], "expectedCode": "httpStatus", "expectedStatus": 501, "retryable": true},
+    {"name": "http 502", "chain": [{"domain": "NSURLErrorDomain", "code": -1008}, {"domain": "NSOSStatusErrorDomain", "code": -16848}], "expectedCode": "httpStatus", "expectedStatus": 502, "retryable": true},
+    {"name": "http 503", "chain": [{"domain": "NSURLErrorDomain", "code": -1008}, {"domain": "CoreMediaErrorDomain", "code": -16849, "description": "HTTP 503: Service Unavailable"}], "expectedCode": "httpStatus", "expectedStatus": 503, "retryable": true},
+    {"name": "http 504", "chain": [{"domain": "NSURLErrorDomain", "code": -1008}, {"domain": "NSOSStatusErrorDomain", "code": -16850}], "expectedCode": "httpStatus", "expectedStatus": 504, "retryable": true},
+    {"name": "http 418 text only", "chain": [{"domain": "NSURLErrorDomain", "code": -1100}, {"domain": "CoreMediaErrorDomain", "code": -12900, "description": "HTTP 418: I am a teapot"}], "expectedCode": "httpStatus", "expectedStatus": 418, "retryable": false},
+    {"name": "http 403 unreadable", "chain": [{"domain": "AVFoundationErrorDomain", "code": -11828}, {"domain": "NSOSStatusErrorDomain", "code": -12847}], "expectedCode": "httpStatus", "retryable": false},
+    {"name": "refused", "chain": [{"domain": "NSURLErrorDomain", "code": -1004}], "expectedCode": "network", "retryable": true},
+    {"name": "dns", "chain": [{"domain": "NSURLErrorDomain", "code": -1003}], "expectedCode": "network", "retryable": true},
+    {"name": "offline", "chain": [{"domain": "NSURLErrorDomain", "code": -1009}], "expectedCode": "network", "retryable": true},
+    {"name": "connection lost", "chain": [{"domain": "NSURLErrorDomain", "code": -1005}], "expectedCode": "network", "retryable": true},
+    {"name": "connect timeout", "chain": [{"domain": "NSURLErrorDomain", "code": -1001}], "expectedCode": "timeout", "retryable": true},
+    {"name": "never answers", "chain": [{"domain": "AVFoundationErrorDomain", "code": -11800}, {"domain": "NSOSStatusErrorDomain", "code": -12792}], "expectedCode": "timeout", "retryable": true},
+    {"name": "html body", "chain": [{"domain": "AVFoundationErrorDomain", "code": -11850}, {"domain": "CoreMediaErrorDomain", "code": -12939}], "expectedCode": "unsupportedFormat", "retryable": false},
+    {"name": "cannot open without a status", "chain": [{"domain": "AVFoundationErrorDomain", "code": -11828}], "expectedCode": "unknown", "retryable": true},
+    {"name": "top-level code alone", "chain": [{"domain": "AVFoundationErrorDomain", "code": -11800}], "expectedCode": "unknown", "retryable": true},
+    {"name": "unknown", "chain": [{"domain": "SomeDomain", "code": 1}], "expectedCode": "unknown", "retryable": true}
   ]
 }

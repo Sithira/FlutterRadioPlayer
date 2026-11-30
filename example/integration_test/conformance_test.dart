@@ -554,7 +554,7 @@ void main() {
         (s) => s.status == PlaybackStatus.playing && s.error == null,
       );
       expect(recovered.error, isNull);
-    }, skip: _iosUntil('FRP5-068: reconnect'));
+    });
 
     test('giving up ends in error and play() recovers', () async {
       await player.setOptions(shortGiveUp);
@@ -567,7 +567,7 @@ void main() {
       await _until(
         (s) => s.status == PlaybackStatus.playing && s.error == null,
       );
-    }, skip: _iosUntil('FRP5-068: reconnect and give-up'));
+    });
 
     test('pause during a reconnect cancels it', () async {
       server.setStatus(503);
@@ -584,7 +584,7 @@ void main() {
       expect(server.requestCount, requests);
       expect(player.state.status, PlaybackStatus.paused);
       expect(player.state.error, isNull);
-    }, skip: _iosUntil('FRP5-068: reconnect'));
+    });
 
     test('a 404 is an error after a single request', () async {
       server.setStatus(404);
@@ -594,7 +594,7 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 4));
       expect(server.requestCount, 1);
       expect(player.state.status, PlaybackStatus.error);
-    }, skip: _iosUntil('FRP5-068: HTTP status classification'));
+    });
 
     test('an invalid URL is invalidSource and the next source plays', () async {
       await player.setSources([
@@ -609,7 +609,7 @@ void main() {
       await _audible();
       expect(player.state.currentIndex, 1);
       expect(player.state.error, isNull);
-    }, skip: _iosUntil('FRP5-072: URL check'));
+    });
   });
 
   group('C9 audio focus', () {
