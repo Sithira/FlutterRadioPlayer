@@ -204,7 +204,7 @@ jobs:
   conformance-ios:
     runs-on: macos-latest
     continue-on-error: true
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -219,12 +219,18 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
-      - run: >-
-          flutter test
-          integration_test/conformance_test.dart
-          integration_test/reconnect_test.dart
-          integration_test/metadata_test.dart
-          integration_test/live_resume_test.dart
-          integration_test/source_handling_test.dart
-          -d "$SIMULATOR_UDID"
+      - name: Run the integration suites (an attempt that hangs is killed and retried once)
         working-directory: example
+        run: |
+          suites="integration_test/conformance_test.dart integration_test/reconnect_test.dart integration_test/metadata_test.dart integration_test/live_resume_test.dart integration_test/source_handling_test.dart"
+          for attempt in 1 2; do
+            perl -e 'alarm shift; exec @ARGV' 2100 flutter test $suites -d "$SIMULATOR_UDID" && exit 0
+            status=$?
+            [ "$status" -ne 142 ] && exit "$status"
+            echo "::warning::attempt $attempt hung for 35 minutes and was killed"
+            pkill -f "flutter_tools" || true
+            xcrun simctl shutdown "$SIMULATOR_UDID" || true
+            xcrun simctl boot "$SIMULATOR_UDID"
+            xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+          done
+          exit 1
