@@ -1,4 +1,4 @@
-<p align="center"><img src="flutter_radio_player_logo.png" alt="Flutter Radio Player logo: a friendly purple radio with an antenna" width="480"></p>
+<p align="center"><img src="flutter_radio_player_logo.png" alt="The Flutter Radio Player mascot: a friendly purple radio with an antenna" width="480"></p>
 
 # Flutter Radio Player
 
@@ -125,6 +125,8 @@ The plugin's own manifest merges these into your app, and you do not have to dec
 
 - `WAKE_LOCK`, to keep the CPU awake while a stream is playing
 - `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, for the playback service that owns the media notification
+
+You do not need to ask for `POST_NOTIFICATIONS` on Android 13 and later for the player: notifications that belong to a media session are exempt from that runtime permission.
 
 If a station streams over plain `http://`, Android blocks it by default. Allow it for the stations' hosts only, with a network security config. Create `android/app/src/main/res/xml/network_security_config.xml`:
 

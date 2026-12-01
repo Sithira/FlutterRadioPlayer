@@ -96,6 +96,9 @@ class AndroidOptions {
 
   /// Drawable or mipmap resource name of the notification small icon. An
   /// unresolved name falls back to the plugin's own icon.
+  ///
+  /// A resource referenced only by this name is removed by the release
+  /// resource shrinker unless you keep it with `tools:keep`.
   final String? notificationIcon;
 
   /// Returns a copy with the given fields replaced. Pass `null` to clear
@@ -148,9 +151,10 @@ class IosOptions {
   /// Whether to activate the audio session with the long-form audio routing
   /// policy (`AVAudioSession.RouteSharingPolicy.longFormAudio`).
   ///
-  /// Long-form audio routes to AirPlay and Bluetooth receivers that can buffer
-  /// ahead, and is the policy Apple recommends for spoken-word and radio apps.
-  /// When `false`, the default policy is used.
+  /// Apple intends the long-form policy for apps that play long spoken-word or
+  /// music content; the system may offer routes such as AirPlay receivers that
+  /// buffer ahead. Its effect on AirPlay has not been verified with this
+  /// plugin yet. When `false`, the default policy is used.
   final bool longFormAudio;
 
   /// Returns a copy with the given fields replaced.

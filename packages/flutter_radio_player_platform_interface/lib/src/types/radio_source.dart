@@ -31,7 +31,14 @@ class RadioSource {
   /// Artwork as an `http(s)` URL or a Flutter asset path.
   final String? artwork;
 
-  /// HTTP headers sent with the stream request.
+  /// HTTP headers sent with the stream request, its redirects and, for HLS,
+  /// the playlists and segments.
+  ///
+  /// On iOS only `User-Agent` (iOS 16 and later) and `Cookie` are sent unless
+  /// `IosOptions.allowUnsupportedHeaders` is on, and a `Cookie` is dropped
+  /// after a redirect to another host. Android drops `Authorization` after a
+  /// redirect to another host. Header values are never published to the media
+  /// session or the lock screen.
   final Map<String, String> headers;
 
   /// Returns a copy with the given fields replaced. Pass `null` to clear
