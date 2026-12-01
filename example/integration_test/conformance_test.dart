@@ -17,9 +17,6 @@ const _quiet = Duration(seconds: 2);
 
 final player = FlutterRadioPlayer.instance;
 
-Object _iosUntil(String reason) =>
-    Platform.isIOS ? 'iOS native work pending, $reason' : false;
-
 final Object _androidOnly = Platform.isAndroid
     ? false
     : 'Android audio focus; iOS is covered by the interruption group';
@@ -504,37 +501,33 @@ void main() {
   });
 
   group('C6 nowPlaying', () {
-    test(
-      'ICY title, artist and song, cleared on switch and stop',
-      () async {
-        server.setTitle('Artist One - Song One');
-        await player.setSources(_stations(2), autoPlay: true);
-        expect(player.state.nowPlaying, isNull);
-        final first = await _until((s) => s.nowPlaying != null);
-        expect(first.nowPlaying!.title, 'Artist One - Song One');
-        expect(first.nowPlaying!.artist, 'Artist One');
-        expect(first.nowPlaying!.song, 'Song One');
+    test('ICY title, artist and song, cleared on switch and stop', () async {
+      server.setTitle('Artist One - Song One');
+      await player.setSources(_stations(2), autoPlay: true);
+      expect(player.state.nowPlaying, isNull);
+      final first = await _until((s) => s.nowPlaying != null);
+      expect(first.nowPlaying!.title, 'Artist One - Song One');
+      expect(first.nowPlaying!.artist, 'Artist One');
+      expect(first.nowPlaying!.song, 'Song One');
 
-        server.setTitle('Plain Title');
-        final plain = await _until((s) => s.nowPlaying?.title == 'Plain Title');
-        expect(plain.nowPlaying!.artist, isNull);
-        expect(plain.nowPlaying!.song, isNull);
+      server.setTitle('Plain Title');
+      final plain = await _until((s) => s.nowPlaying?.title == 'Plain Title');
+      expect(plain.nowPlaying!.artist, isNull);
+      expect(plain.nowPlaying!.song, isNull);
 
-        server.setTitle('');
-        await player.next();
-        expect(player.state.nowPlaying, isNull);
-        await Future<void>.delayed(_quiet);
-        expect(player.state.nowPlaying, isNull);
+      server.setTitle('');
+      await player.next();
+      expect(player.state.nowPlaying, isNull);
+      await Future<void>.delayed(_quiet);
+      expect(player.state.nowPlaying, isNull);
 
-        server.setTitle('Artist Two - Song Two');
-        await _until((s) => s.nowPlaying?.song == 'Song Two');
-        await player.stop();
-        expect(player.state.nowPlaying, isNull);
-        await Future<void>.delayed(_quiet);
-        expect(player.state.nowPlaying, isNull);
-      },
-      skip: _iosUntil('FRP5-063, FRP5-064: ICY title on the now-playing state'),
-    );
+      server.setTitle('Artist Two - Song Two');
+      await _until((s) => s.nowPlaying?.song == 'Song Two');
+      await player.stop();
+      expect(player.state.nowPlaying, isNull);
+      await Future<void>.delayed(_quiet);
+      expect(player.state.nowPlaying, isNull);
+    });
   });
 
   group('C8 errors and reconnect', () {

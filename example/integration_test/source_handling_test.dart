@@ -14,6 +14,10 @@ const _holdSeconds = int.fromEnvironment('FRP_HOLD_SECONDS');
 const _host = MethodChannel('frp_test_host');
 const _token = 'x-frp-token';
 
+final Object _androidOnly = Platform.isAndroid
+    ? false
+    : 'Android notification small icon; iOS has no equivalent setting';
+
 final player = FlutterRadioPlayer.instance;
 late IcyServer server;
 
@@ -189,8 +193,14 @@ void main() {
       ], autoPlay: true);
       await _audible();
       await _settle();
-      expect(a.requests.map((r) => r.path), ['/redirect']);
-      expect(b.requests.map((r) => r.path), ['/stream']);
+      // AVPlayer opens with a `Range: bytes=0-1` probe, then reopens.
+      if (Platform.isIOS) {
+        expect(a.requests.map((r) => r.path).toSet(), {'/redirect'});
+        expect(b.requests.map((r) => r.path).toSet(), {'/stream'});
+      } else {
+        expect(a.requests.map((r) => r.path), ['/redirect']);
+        expect(b.requests.map((r) => r.path), ['/stream']);
+      }
       for (final r in [...a.requests, ...b.requests]) {
         expect(r.headers[_token], 'echo', reason: r.path);
         expect(r.headers['user-agent'], 'FrpAgent/1.0', reason: r.path);
@@ -326,19 +336,19 @@ void main() {
   group('notification icon', () {
     test('the bundled icon is the default', () async {
       expect(await _iconFor(null), 'ic_radio_notification');
-    });
+    }, skip: _androidOnly);
 
     test('a drawable named in the options is used', () async {
       expect(await _iconFor('ic_test_station'), 'ic_test_station');
-    });
+    }, skip: _androidOnly);
 
     test('a mipmap is used when no drawable has the name', () async {
       expect(await _iconFor('ic_launcher'), 'ic_launcher');
-    });
+    }, skip: _androidOnly);
 
     test('an unknown name falls back to the bundled icon', () async {
       expect(await _iconFor('no_such_icon'), 'ic_radio_notification');
-    });
+    }, skip: _androidOnly);
 
     test('changing the icon while playing updates the notification', () async {
       await player.setSources([
@@ -360,6 +370,6 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 300));
       }
       expect(icon, 'ic_test_station');
-    });
+    }, skip: _androidOnly);
   });
 }

@@ -184,3 +184,31 @@ jobs:
             integration_test/metadata_test.dart
             integration_test/live_resume_test.dart
             integration_test/source_handling_test.dart
+
+  conformance-ios:
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - run: flutter pub get
+        working-directory: example
+      - name: Boot an iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+      - run: >-
+          flutter test
+          integration_test/conformance_test.dart
+          integration_test/reconnect_test.dart
+          integration_test/metadata_test.dart
+          integration_test/live_resume_test.dart
+          integration_test/source_handling_test.dart
+          -d "$SIMULATOR_UDID"
+        working-directory: example
