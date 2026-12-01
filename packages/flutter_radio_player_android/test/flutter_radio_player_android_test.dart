@@ -6,27 +6,32 @@ import 'package:flutter_radio_player_android/src/messages.g.dart';
 import 'package:flutter_radio_player_platform_interface/flutter_radio_player_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _defaultSources = Object();
+
 RadioPlayerStateMessage _message({
+  Object? sources = _defaultSources,
   PlaybackStatusMessage status = PlaybackStatusMessage.paused,
   double volume = 1.0,
   String? title,
   RadioPlayerErrorMessage? error,
 }) => RadioPlayerStateMessage(
   status: status,
-  sources: [
-    RadioSourceMessage(
-      id: 'a',
-      url: 'https://a.example/s',
-      title: 'A',
-      artwork: 'art.png',
-      headers: {'Authorization': 'Bearer x'},
-    ),
-    RadioSourceMessage(
-      id: 'https://b.example/s',
-      url: 'https://b.example/s',
-      headers: {},
-    ),
-  ],
+  sources: identical(sources, _defaultSources)
+      ? [
+          RadioSourceMessage(
+            id: 'a',
+            url: 'https://a.example/s',
+            title: 'A',
+            artwork: 'art.png',
+            headers: {'Authorization': 'Bearer x'},
+          ),
+          RadioSourceMessage(
+            id: 'https://b.example/s',
+            url: 'https://b.example/s',
+            headers: {},
+          ),
+        ]
+      : sources as List<RadioSourceMessage>?,
   currentIndex: 0,
   nowPlayingTitle: title,
   volume: volume,
@@ -276,6 +281,96 @@ void main() {
     test('other platform errors pass through', () async {
       host.error = PlatformException(code: 'other');
       await expectLater(platform.pause(), throwsA(isA<PlatformException>()));
+    });
+  });
+
+  group('unchanged sources', () {
+    final listA = [
+      RadioSourceMessage(id: 'a', url: 'https://a.example/s', headers: {}),
+    ];
+    final listB = [
+      RadioSourceMessage(id: 'b', url: 'https://b.example/s', headers: {}),
+      RadioSourceMessage(id: 'c', url: 'https://c.example/s', headers: {}),
+    ];
+
+    test('a null list keeps the previous sources in the mapping', () {
+      final state = stateFromMessage(
+        _message(sources: null),
+        previousSources: const [RadioSource(url: 'kept')],
+      );
+      expect(state.sources, const [RadioSource(url: 'kept')]);
+    });
+
+    test('a null list before any full list leaves the sources empty', () async {
+      host.reply = _message(sources: null);
+      expect((await platform.pause()).sources, isEmpty);
+    });
+
+    test('a full list replaces the cache and a null event reuses it', () async {
+      final states = <RadioPlayerState>[];
+      platform.stateStream.listen(states.add);
+      events
+        ..add(_message(sources: listA))
+        ..add(_message(sources: null, volume: 0.5))
+        ..add(_message(sources: listB))
+        ..add(_message(sources: null, volume: 0.2));
+      await pumpEventQueue();
+      expect(states.map((s) => s.sources.length), [1, 1, 2, 2]);
+      expect(states.last.sources.first.url, 'https://b.example/s');
+      expect(states.last.volume, 0.2);
+    });
+
+    test(
+      'a null event before the first full list does not wipe state',
+      () async {
+        final states = <RadioPlayerState>[];
+        platform.stateStream.listen(states.add);
+        events
+          ..add(_message(sources: null))
+          ..add(_message(sources: listA))
+          ..add(_message(sources: null));
+        await pumpEventQueue();
+        expect(states.map((s) => s.sources.length), [0, 1, 1]);
+      },
+    );
+
+    test('a null reply uses the list an earlier reply delivered', () async {
+      host.reply = _message(sources: listB);
+      await platform.setSources(const [RadioSource(url: 'u')]);
+      host.reply = _message(sources: null, volume: 0.3);
+      final state = await platform.setVolume(0.3);
+      expect(state.sources.map((s) => s.id), ['b', 'c']);
+    });
+
+    test('a reply list is seen by a later null event', () async {
+      final states = <RadioPlayerState>[];
+      platform.stateStream.listen(states.add);
+      host.reply = _message(sources: listB);
+      await platform.setSources(const [RadioSource(url: 'u')]);
+      events.add(_message(sources: null));
+      await pumpEventQueue();
+      expect(states.single.sources, hasLength(2));
+    });
+
+    test('a null reply uses the list an earlier event delivered', () async {
+      platform.stateStream.listen((_) {});
+      events.add(_message(sources: listA));
+      await pumpEventQueue();
+      host.reply = _message(sources: null);
+      expect((await platform.pause()).sources.single.id, 'a');
+    });
+
+    test('the cache survives cancelling and listening again', () async {
+      var subscription = platform.stateStream.listen((_) {});
+      events.add(_message(sources: listA));
+      await pumpEventQueue();
+      await subscription.cancel();
+      final states = <RadioPlayerState>[];
+      subscription = platform.stateStream.listen(states.add);
+      events.add(_message(sources: null));
+      await pumpEventQueue();
+      expect(states.single.sources.single.id, 'a');
+      await subscription.cancel();
     });
   });
 

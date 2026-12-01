@@ -49,7 +49,7 @@ class BrowseTreeTest {
         val snapshot = RadioPlayerSnapshot(PlaybackStatus.PAUSED, sources, 0, null, 1f, null)
         val message = snapshot.toMessage()
         val items = tree.children(BrowseTree.STATIONS_ID, snapshot.sources)!!
-        val expected = message.sources.distinctBy { it.id }
+        val expected = message.sources!!.distinctBy { it.id }
         assertEquals(expected.map { it.id }, items.map { it.mediaId })
         assertEquals(expected.map { it.title ?: "Untitled" }, items.map { it.mediaMetadata.title.toString() })
     }

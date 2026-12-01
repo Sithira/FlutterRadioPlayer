@@ -323,7 +323,7 @@ data class RadioPlayerErrorMessage (
 /** Generated class from Pigeon that represents data sent in messages. */
 data class RadioPlayerStateMessage (
   val status: PlaybackStatusMessage,
-  val sources: List<RadioSourceMessage>,
+  val sources: List<RadioSourceMessage>? = null,
   val currentIndex: Long? = null,
   val nowPlayingTitle: String? = null,
   val volume: Double,
@@ -333,7 +333,7 @@ data class RadioPlayerStateMessage (
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): RadioPlayerStateMessage {
       val status = pigeonVar_list[0] as PlaybackStatusMessage
-      val sources = pigeonVar_list[1] as List<RadioSourceMessage>
+      val sources = pigeonVar_list[1] as List<RadioSourceMessage>?
       val currentIndex = pigeonVar_list[2] as Long?
       val nowPlayingTitle = pigeonVar_list[3] as String?
       val volume = pigeonVar_list[4] as Double

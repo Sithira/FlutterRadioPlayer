@@ -25,7 +25,7 @@ public final class FlutterRadioPlayerPlugin: NSObject, FlutterPlugin, RadioPlaye
     typealias Completion = (Result<RadioPlayerStateMessage, Error>) -> Void
 
     func setSources(sources: [RadioSourceMessage], initialIndex: Int64?, autoPlay: Bool, completion: @escaping Completion) {
-        run(completion) { core in
+        run(completion, withSources: true) { core in
             try core.setSources(sources.map(self.sourceInfo), initialIndex: initialIndex.map(Int.init), autoPlay: autoPlay)
         }
     }
@@ -59,11 +59,11 @@ public final class FlutterRadioPlayerPlugin: NSObject, FlutterPlugin, RadioPlaye
         run(completion) { $0.setVolume(Float(volume)) }
     }
 
-    private func run(_ completion: Completion, _ command: @MainActor (RadioPlayerCore) throws -> RadioPlayerSnapshot) {
+    private func run(_ completion: Completion, withSources: Bool = false, _ command: @MainActor (RadioPlayerCore) throws -> RadioPlayerSnapshot) {
         MainActor.assumeIsolated {
             do {
                 let snapshot = try command(RadioPlayerCore.acquire())
-                completion(.success(snapshot.message))
+                completion(.success(snapshot.message(withSources: withSources)))
             } catch let error as RadioPlayerIndexError {
                 completion(.failure(PigeonError(code: "invalid_index", message: error.message, details: nil)))
             } catch {
@@ -84,15 +84,17 @@ private final class StateStreamHandler: OnStateChangedStreamHandler {
     private var observation: RadioPlayerObservation?
     private var sink: PigeonEventSink<RadioPlayerStateMessage>?
     private var creationObserver: NSObjectProtocol?
+    private var sourcesDelta = SourcesDelta()
 
     override func onListen(withArguments arguments: Any?, sink: PigeonEventSink<RadioPlayerStateMessage>) {
         MainActor.assumeIsolated {
             self.sink = sink
+            sourcesDelta = SourcesDelta()
             if let core = RadioPlayerCore.existing {
                 attach(to: core, sink: sink)
                 return
             }
-            sink.success(RadioPlayerSnapshot.idle.message)
+            sink.success(sourcesDelta.event(.idle))
             creationObserver = NotificationCenter.default.addObserver(
                 forName: RadioPlayerCore.didCreateNotification, object: nil, queue: nil
             ) { [weak self] notification in
@@ -125,18 +127,31 @@ private final class StateStreamHandler: OnStateChangedStreamHandler {
 
     @MainActor
     private func attach(to core: RadioPlayerCore, sink: PigeonEventSink<RadioPlayerStateMessage>) {
-        observation = core.observe { [weak self] snapshot in self?.sink?.success(snapshot.message) }
-        sink.success(core.snapshot.message)
+        observation = core.observe { [weak self] snapshot in
+            guard let self, let sink = self.sink else { return }
+            sink.success(self.sourcesDelta.event(snapshot))
+        }
+        sink.success(sourcesDelta.event(core.snapshot))
+    }
+}
+
+struct SourcesDelta {
+    private var sent: [RadioSourceInfo]?
+
+    mutating func event(_ snapshot: RadioPlayerSnapshot) -> RadioPlayerStateMessage {
+        let changed = sent != snapshot.sources
+        if changed { sent = snapshot.sources }
+        return snapshot.message(withSources: changed)
     }
 }
 
 extension RadioPlayerSnapshot {
-    var message: RadioPlayerStateMessage {
+    func message(withSources: Bool) -> RadioPlayerStateMessage {
         RadioPlayerStateMessage(
             status: PlaybackStatusMessage.from(status),
-            sources: sources.map {
+            sources: withSources ? sources.map {
                 RadioSourceMessage(id: $0.id, url: $0.url, title: $0.title, artwork: $0.artwork, headers: $0.headers)
-            },
+            } : nil,
             currentIndex: currentIndex.map(Int64.init),
             nowPlayingTitle: nowPlayingTitle,
             volume: Double(volume),

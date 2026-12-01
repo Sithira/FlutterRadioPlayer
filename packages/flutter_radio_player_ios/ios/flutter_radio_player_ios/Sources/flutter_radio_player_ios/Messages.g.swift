@@ -300,7 +300,7 @@ struct RadioPlayerErrorMessage: Hashable, CustomStringConvertible {
 /// Generated class from Pigeon that represents data sent in messages.
 struct RadioPlayerStateMessage: Hashable, CustomStringConvertible {
   var status: PlaybackStatusMessage
-  var sources: [RadioSourceMessage]
+  var sources: [RadioSourceMessage]? = nil
   var currentIndex: Int64? = nil
   var nowPlayingTitle: String? = nil
   var volume: Double
@@ -310,7 +310,7 @@ struct RadioPlayerStateMessage: Hashable, CustomStringConvertible {
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> RadioPlayerStateMessage? {
     let status = pigeonVar_list[0] as! PlaybackStatusMessage
-    let sources = pigeonVar_list[1] as! [RadioSourceMessage]
+    let sources: [RadioSourceMessage]? = nilOrValue(pigeonVar_list[1])
     let currentIndex: Int64? = nilOrValue(pigeonVar_list[2])
     let nowPlayingTitle: String? = nilOrValue(pigeonVar_list[3])
     let volume = pigeonVar_list[4] as! Double

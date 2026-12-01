@@ -233,7 +233,7 @@ class RadioPlayerErrorMessage {
 class RadioPlayerStateMessage {
   RadioPlayerStateMessage({
     required this.status,
-    required this.sources,
+    this.sources,
     this.currentIndex,
     this.nowPlayingTitle,
     required this.volume,
@@ -242,7 +242,7 @@ class RadioPlayerStateMessage {
 
   PlaybackStatusMessage status;
 
-  List<RadioSourceMessage> sources;
+  List<RadioSourceMessage>? sources;
 
   int? currentIndex;
 
@@ -270,7 +270,7 @@ class RadioPlayerStateMessage {
     result as List<Object?>;
     return RadioPlayerStateMessage(
       status: result[0]! as PlaybackStatusMessage,
-      sources: (result[1]! as List<Object?>).cast<RadioSourceMessage>(),
+      sources: (result[1] as List<Object?>?)?.cast<RadioSourceMessage>(),
       currentIndex: result[2] as int?,
       nowPlayingTitle: result[3] as String?,
       volume: result[4]! as double,

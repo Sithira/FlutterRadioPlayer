@@ -854,24 +854,24 @@ class BridgeSnapshotTests: XCTestCase {
         let last = try XCTUnwrap(observed.last)
         XCTAssertEqual(last, core.snapshot)
         for snapshot in observed {
-            let message = snapshot.message
+            let message = snapshot.message(withSources: true)
             XCTAssertEqual(message.status, PlaybackStatusMessage.from(snapshot.status))
-            XCTAssertEqual(message.sources.map(\.id), snapshot.sources.map(\.id))
-            XCTAssertEqual(message.sources.map(\.url), snapshot.sources.map(\.url))
-            XCTAssertEqual(message.sources.map(\.title), snapshot.sources.map(\.title))
-            XCTAssertEqual(message.sources.map(\.artwork), snapshot.sources.map(\.artwork))
-            XCTAssertEqual(message.sources.map(\.headers), snapshot.sources.map(\.headers))
+            XCTAssertEqual(message.sources!.map(\.id), snapshot.sources.map(\.id))
+            XCTAssertEqual(message.sources!.map(\.url), snapshot.sources.map(\.url))
+            XCTAssertEqual(message.sources!.map(\.title), snapshot.sources.map(\.title))
+            XCTAssertEqual(message.sources!.map(\.artwork), snapshot.sources.map(\.artwork))
+            XCTAssertEqual(message.sources!.map(\.headers), snapshot.sources.map(\.headers))
             XCTAssertEqual(message.currentIndex, snapshot.currentIndex.map(Int64.init))
             XCTAssertEqual(message.nowPlayingTitle, snapshot.nowPlayingTitle)
             XCTAssertEqual(message.volume, Double(snapshot.volume))
             XCTAssertEqual(message.error?.message, snapshot.error?.message)
         }
-        let message = last.message
+        let message = last.message(withSources: true)
         XCTAssertEqual(message.status, .error)
         XCTAssertEqual(message.currentIndex, 1)
         XCTAssertEqual(message.volume, 0.25)
         XCTAssertEqual(message.error?.code, .invalidSource)
-        XCTAssertEqual(message.sources.first?.headers, ["X": "1"])
+        XCTAssertEqual(message.sources?.first?.headers, ["X": "1"])
         withExtendedLifetime(observation) {}
     }
 }
@@ -917,5 +917,58 @@ class RestoreStoreTests: XCTestCase {
         let json = "{\"version\":1,\"currentIndex\":0,\"sources\":[{\"url\":\"https://a.example/s\"}]}"
         try Data(json.utf8).write(to: directory.appendingPathComponent(RestoreStore.fileName))
         XCTAssertEqual(RestoreStore.read(from: directory)?.sources.count, 1)
+    }
+}
+
+class SourcesDeltaTests: XCTestCase {
+    private let first = [RadioSourceInfo(url: "https://a.example/s", title: "A"), RadioSourceInfo(url: "https://b.example/s")]
+    private let second = [RadioSourceInfo(url: "https://c.example/s")]
+
+    private func snapshot(_ sources: [RadioSourceInfo], volume: Float = 1) -> RadioPlayerSnapshot {
+        RadioPlayerSnapshot(status: .paused, sources: sources, currentIndex: 0, nowPlayingTitle: nil, volume: volume, error: nil)
+    }
+
+    func testTheFirstEventCarriesTheFullList() {
+        var delta = SourcesDelta()
+        XCTAssertEqual(delta.event(snapshot(first)).sources?.map(\.id), ["https://a.example/s", "https://b.example/s"])
+    }
+
+    func testAnEventWithTheSameListCarriesNone() {
+        var delta = SourcesDelta()
+        _ = delta.event(snapshot(first))
+        XCTAssertNil(delta.event(snapshot(first, volume: 0.5)).sources)
+    }
+
+    func testTheEventAfterAListChangeCarriesTheNewListOnce() {
+        var delta = SourcesDelta()
+        _ = delta.event(snapshot(first))
+        XCTAssertEqual(delta.event(snapshot(second)).sources?.map(\.id), ["https://c.example/s"])
+        XCTAssertNil(delta.event(snapshot(second)).sources)
+    }
+
+    func testARetitledSourceCountsAsAChange() {
+        var delta = SourcesDelta()
+        _ = delta.event(snapshot(first))
+        let retitled = [RadioSourceInfo(url: "https://a.example/s", title: "A2"), first[1]]
+        XCTAssertNotNil(delta.event(snapshot(retitled)).sources)
+    }
+
+    func testEachReceiverTracksItsOwnList() {
+        var one = SourcesDelta()
+        var other = SourcesDelta()
+        _ = one.event(snapshot(first))
+        XCTAssertNil(one.event(snapshot(first)).sources)
+        XCTAssertNotNil(other.event(snapshot(first)).sources)
+    }
+
+    func testAnEmptyListIsStillSentOnceToANewReceiver() {
+        var delta = SourcesDelta()
+        XCTAssertEqual(delta.event(snapshot([])).sources?.count, 0)
+        XCTAssertNil(delta.event(snapshot([])).sources)
+    }
+
+    func testAReplyMessageCanOmitTheList() {
+        XCTAssertNil(snapshot(first).message(withSources: false).sources)
+        XCTAssertEqual(snapshot(first).message(withSources: true).sources?.count, 2)
     }
 }

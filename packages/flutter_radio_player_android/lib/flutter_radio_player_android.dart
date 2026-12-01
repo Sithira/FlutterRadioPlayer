@@ -16,8 +16,10 @@ class FlutterRadioPlayerAndroid extends FlutterRadioPlayerPlatform {
   final RadioPlayerHostApi _hostApi;
   final Stream<RadioPlayerStateMessage> Function() _stateEvents;
 
+  List<RadioSource> _sources = const [];
+
   late final Stream<RadioPlayerState> _stateStream = _stateEvents().map(
-    stateFromMessage,
+    _toState,
   );
 
   /// Registers this class as the platform implementation.
@@ -69,7 +71,7 @@ class FlutterRadioPlayerAndroid extends FlutterRadioPlayerPlatform {
 
   Future<RadioPlayerState> _reply(Future<RadioPlayerStateMessage> reply) async {
     try {
-      return stateFromMessage(await reply);
+      return _toState(await reply);
     } on PlatformException catch (e) {
       if (e.code == 'invalid_index') {
         throw RangeError(e.message ?? 'Index out of range');
@@ -77,16 +79,30 @@ class FlutterRadioPlayerAndroid extends FlutterRadioPlayerPlatform {
       rethrow;
     }
   }
+
+  RadioPlayerState _toState(RadioPlayerStateMessage message) {
+    final state = stateFromMessage(message, previousSources: _sources);
+    _sources = state.sources;
+    return state;
+  }
 }
 
 /// Maps a native state message to a [RadioPlayerState].
+///
+/// A message without sources keeps [previousSources].
 @visibleForTesting
-RadioPlayerState stateFromMessage(RadioPlayerStateMessage message) {
+RadioPlayerState stateFromMessage(
+  RadioPlayerStateMessage message, {
+  List<RadioSource> previousSources = const [],
+}) {
+  final sources = message.sources;
   final title = message.nowPlayingTitle;
   final error = message.error;
   return RadioPlayerState(
     status: PlaybackStatus.values.byName(message.status.name),
-    sources: List.unmodifiable(message.sources.map(sourceFromMessage)),
+    sources: sources == null
+        ? previousSources
+        : List.unmodifiable(sources.map(sourceFromMessage)),
     currentIndex: message.currentIndex,
     nowPlaying: title == null || title.isEmpty
         ? null

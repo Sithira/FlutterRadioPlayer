@@ -32,7 +32,7 @@ class RadioPlayerErrorMessage {
 
 class RadioPlayerStateMessage {
   late PlaybackStatusMessage status;
-  late List<RadioSourceMessage> sources;
+  late List<RadioSourceMessage>? sources;
   late int? currentIndex;
   late String? nowPlayingTitle;
   late double volume;

@@ -17,7 +17,8 @@ private typealias Reply = (Result<RadioPlayerStateMessage>) -> Unit
 class FlutterRadioPlayerPlugin : FlutterPlugin, RadioPlayerHostApi {
     private var client: RadioPlayerClient? = null
     private var stateSink: PigeonEventSink<RadioPlayerStateMessage>? = null
-    private val listener = RadioPlayerListener { stateSink?.success(it.toMessage()) }
+    private var sourcesDelta = SourcesDelta()
+    private val listener = RadioPlayerListener { stateSink?.success(sourcesDelta.event(it)) }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         client = RadioPlayerClient(binding.applicationContext)
@@ -26,8 +27,9 @@ class FlutterRadioPlayerPlugin : FlutterPlugin, RadioPlayerHostApi {
             override fun onListen(p0: Any?, sink: PigeonEventSink<RadioPlayerStateMessage>) {
                 val client = client ?: return
                 stateSink = sink
+                sourcesDelta = SourcesDelta()
                 client.addListener(listener)
-                sink.success(client.snapshot.toMessage())
+                sink.success(sourcesDelta.event(client.snapshot))
             }
 
             override fun onCancel(p0: Any?) {
@@ -45,7 +47,7 @@ class FlutterRadioPlayerPlugin : FlutterPlugin, RadioPlayerHostApi {
     }
 
     override fun setSources(sources: List<RadioSourceMessage>, initialIndex: Long?, autoPlay: Boolean, callback: Reply) {
-        withClient(callback) { it.setSources(sources.map(::sourceInfo), initialIndex?.toInt(), autoPlay, reply(callback)) }
+        withClient(callback) { it.setSources(sources.map(::sourceInfo), initialIndex?.toInt(), autoPlay, reply(callback, withSources = true)) }
     }
 
     override fun setOptions(options: RadioPlayerOptionsMessage, callback: Reply) {
@@ -81,16 +83,16 @@ class FlutterRadioPlayerPlugin : FlutterPlugin, RadioPlayerHostApi {
     }
 
     private fun withClient(callback: Reply, block: (RadioPlayerClient) -> Unit) {
-        val client = client ?: return callback(Result.success(RadioPlayerSnapshot.IDLE.toMessage()))
+        val client = client ?: return callback(Result.success(RadioPlayerSnapshot.IDLE.toMessage(withSources = true)))
         block(client)
     }
 
-    private fun reply(callback: Reply) = RadioPlayerCallback { snapshot, error ->
+    private fun reply(callback: Reply, withSources: Boolean = false) = RadioPlayerCallback { snapshot, error ->
         callback(
             if (error != null) {
                 Result.failure(FlutterError("invalid_index", error.message, null))
             } else {
-                Result.success(snapshot.toMessage())
+                Result.success(snapshot.toMessage(withSources))
             },
         )
     }
@@ -110,7 +112,17 @@ class FlutterRadioPlayerPlugin : FlutterPlugin, RadioPlayerHostApi {
     }
 }
 
-internal fun RadioPlayerSnapshot.toMessage() = RadioPlayerStateMessage(
+internal class SourcesDelta {
+    private var sent: List<RadioSourceInfo>? = null
+
+    fun event(snapshot: RadioPlayerSnapshot): RadioPlayerStateMessage {
+        val changed = sent != snapshot.sources
+        if (changed) sent = snapshot.sources
+        return snapshot.toMessage(changed)
+    }
+}
+
+internal fun RadioPlayerSnapshot.toMessage(withSources: Boolean = true) = RadioPlayerStateMessage(
     status = when (status) {
         PlaybackStatus.IDLE -> PlaybackStatusMessage.IDLE
         PlaybackStatus.LOADING -> PlaybackStatusMessage.LOADING
@@ -118,8 +130,12 @@ internal fun RadioPlayerSnapshot.toMessage() = RadioPlayerStateMessage(
         PlaybackStatus.PAUSED -> PlaybackStatusMessage.PAUSED
         PlaybackStatus.ERROR -> PlaybackStatusMessage.ERROR
     },
-    sources = sources.map {
-        RadioSourceMessage(id = it.id, url = it.url, title = it.title, artwork = it.artwork, headers = it.headers)
+    sources = if (withSources) {
+        sources.map {
+            RadioSourceMessage(id = it.id, url = it.url, title = it.title, artwork = it.artwork, headers = it.headers)
+        }
+    } else {
+        null
     },
     currentIndex = currentIndex?.toLong(),
     nowPlayingTitle = nowPlayingTitle,
