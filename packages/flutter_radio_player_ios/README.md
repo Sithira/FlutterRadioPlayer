@@ -1,13 +1,9 @@
 # flutter_radio_player_ios
 
-The iOS implementation of [`flutter_radio_player`](https://pub.dev/packages/flutter_radio_player).
+The iOS implementation of [`flutter_radio_player`](https://pub.dev/packages/flutter_radio_player). Use that package; this one is not meant to be used on its own.
 
-## Usage
+It is [endorsed](https://flutter.dev/to/endorsed-federated-plugin), so it is included automatically when you depend on `flutter_radio_player`. You do not add it to your `pubspec.yaml`. Setup, usage and the CarPlay steps are in the [`flutter_radio_player` README](https://pub.dev/packages/flutter_radio_player).
 
-This package is [endorsed](https://flutter.dev/to/endorsed-federated-plugin) and will be automatically included in your app when you depend on `flutter_radio_player`. There is no need to add it to your `pubspec.yaml` explicitly.
+It plays through AVFoundation (`AVPlayer`), reads ICY titles with `AVPlayerItemMetadataOutput`, and publishes the lock screen and CarPlay now-playing info through `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`. It also exposes `RadioPlayerCore`, a public Swift API for host code such as a CarPlay scene.
 
-## Implementation
-
-Uses AVFoundation directly (no third-party dependencies) with `AVPlayerItemMetadataOutput` for ICY metadata extraction and `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter` for lock screen controls.
-
-Minimum deployment target: iOS 14.0
+Requires iOS 15 or later. Swift Package Manager and CocoaPods are both supported.

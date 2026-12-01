@@ -1,3 +1,43 @@
+# 5.0.0
+
+The iOS implementation is rewritten around a shared core. See the [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50).
+
+### Breaking
+
+* Implements the 5.0 platform interface over `RadioPlayerCore`; each Flutter engine observes the same player.
+* `next` and `previous` keep the play state (they no longer start playback) and follow `wrapAround`. `play(index:)` always plays.
+* Nothing connects, and nothing is published to Now Playing, until playback is requested.
+* The audio session is activated when playback is requested and deactivated on `stop()` and `setSources([])`, not at launch.
+* The song title comes only from the ICY `StreamTitle`. `StreamUrl` and HLS ID3 titles are ignored.
+* Per-source headers: only `User-Agent` (iOS 16 and later) and `Cookie` are sent, through Apple's documented asset options. A `Cookie` is dropped after a redirect to another host.
+* iOS 15 or later. The default volume is 1.0.
+
+### Added
+
+* `IosOptions.allowUnsupportedHeaders`, which sends every header through `AVURLAssetHTTPHeaderFieldsKey`. Apple does not support that key.
+* `IosOptions.longFormAudio`, which activates the session with the long-form route sharing policy. Its effect on AirPlay is not verified yet.
+* Error classification, and reconnect with exponential backoff for network, timeout, 5xx and unknown failures. Finite sources stop at their end.
+* After more than 30 seconds paused, a live stream is reloaded and resumes live.
+* Audio interruptions and lost routes (headphones unplugged) are followed, and the player is rebuilt after a media services reset.
+* Cancellable per-source artwork on the lock screen, one publisher for the now-playing info, and `MPNowPlayingInfoCenter.playbackState` so CarPlay's button follows playback. Seek controls are disabled.
+* A public Swift API on a Flutter-free core: `RadioPlayerCore`, `RadioPlayerSnapshot`, `RadioSourceInfo`, `RadioPlayerObservation` and related types, for a CarPlay scene or other host code. Observers run on the main actor.
+* `RadioPlayerCore.setRestoreProvider` and `setAssetPathResolver`, so a CarPlay scene can start with no Flutter engine and still resolve Flutter asset artwork.
+
+### Fixed
+
+* Lock-screen next and previous follow `wrapAround` and the number of stations.
+* The title no longer picks up `StreamUrl`.
+
+### Known limitation
+
+* Icecast servers behind nginx or openresty that answer AVPlayer's opening `Range` request with `206` and no `icy-metaint` give no song title. Shoutcast v1 works. Read the title from the station's own status endpoint instead.
+
+### Build
+
+* Dart 3.12, Flutter 3.44. iOS 15.
+* The Swift package declares the `FlutterFramework` dependency. CocoaPods is still supported.
+* XCTests for the core and the integration suites run in CI.
+
 # 5.0.0-dev.2
 
 * **Breaking:** implements the 5.0 platform interface over a shared

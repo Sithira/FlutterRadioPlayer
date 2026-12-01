@@ -1,3 +1,27 @@
+# 5.0.0
+
+The platform interface and shared types are replaced. See the [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50) if you implement the interface yourself.
+
+### Breaking
+
+* Every command on `FlutterRadioPlayerPlatform` returns the `RadioPlayerState` after it was applied, and `stateStream` is the only stream. Removed: `initialize`, `dispose`, `getVolume`, `nextSource`, `previousSource`, `jumpToSourceAtIndex`, `isPlayingStream`, `nowPlayingStream`, `volumeStream` and the synchronous `state` getter.
+* New members: `setSources`, `setOptions`, `play({index})`, `stop`, `next`, `previous`.
+* `VolumeInfo` is removed.
+* `RadioPlayerState`: `currentSource` is a getter over the new `sources` list and no longer a constructor parameter. The default volume is 1.0.
+* `NowPlayingInfo.title` is a required non-null `String`.
+
+### Added
+
+* `RadioPlayerState.sources`, `isPlaying`, `isLoading`, `isReconnecting` and `copyWith`.
+* `RadioSource.id` (defaults to `url`), `RadioSource.headers` and `copyWith`.
+* `NowPlayingInfo.artist` and `NowPlayingInfo.song`.
+* `RadioPlayerOptions`, `ReconnectPolicy`, `AndroidOptions` (`stopOnTaskRemoved`, `notificationIcon`) and `IosOptions` (`allowUnsupportedHeaders`, `longFormAudio`).
+* Deep equality on all types.
+
+### Build
+
+* Dart 3.12, Flutter 3.44.
+
 # 5.0.0-dev.2
 
 * **Breaking:** 5.0 platform interface. Every command returns the

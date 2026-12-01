@@ -119,6 +119,18 @@ jobs:
         working-directory: ${{ matrix.package }}
       - run: git diff --exit-code
 
+  readme-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - run: dart tool/sync_readme.dart
+      - name: package README matches the root README (run dart tool/sync_readme.dart)
+        run: git diff --exit-code packages/flutter_radio_player/README.md
+
   native-api:
     runs-on: ubuntu-latest
     steps:

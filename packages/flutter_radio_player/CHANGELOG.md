@@ -1,3 +1,28 @@
+# 5.0.0
+
+The app-facing API is rewritten. See the [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50).
+
+### Breaking
+
+* `FlutterRadioPlayer.instance` is the only way to get the player. The public constructor and `dispose()` are removed.
+* `initialize` is `setSources(sources, {initialIndex, autoPlay})`; `jumpToSourceAtIndex` is `play(index:)`; `nextSource` and `previousSource` are `next` and `previous`.
+* `isPlayingStream`, `nowPlayingStream`, `volumeStream`, `getVolume()` and `VolumeInfo` are removed. Use `state`, `stateStream`, or the player as a `ValueListenable<RadioPlayerState>`.
+* Every command's future completes after the native player applied it, with `state` up to date. Only invalid arguments throw: `RangeError` for an index outside the list, `ArgumentError` for a NaN volume.
+* Behaviour changes (default volume 1.0, wrap-around, kept play state, no connection before play, live resume after 30 s, reconnect) are listed in the [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50).
+* Requires Flutter 3.44 and Dart 3.12.
+
+### Added
+
+* `RadioPlayerBuilder` with an optional `buildWhen`.
+* `stop()` and `setOptions(RadioPlayerOptions)`.
+* `FakeRadioPlayer.install()` in `package:flutter_radio_player/testing.dart`.
+* Re-exports `RadioPlayerOptions`, `ReconnectPolicy`, `AndroidOptions` and `IosOptions`.
+* A rewritten README (generated from the repository's root README), covering setup, the state model, errors and reconnecting, platform notes, Android Auto and CarPlay, and testing.
+
+### Build
+
+* Dart 3.12, Flutter 3.44. Depends on the 5.0 platform packages.
+
 # 5.0.0-dev.2
 
 * **Breaking:** the 5.0 API replaces the 4.x one. There is no compatibility layer.

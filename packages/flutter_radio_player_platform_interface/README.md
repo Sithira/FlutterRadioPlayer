@@ -1,13 +1,7 @@
 # flutter_radio_player_platform_interface
 
-A common platform interface for the [`flutter_radio_player`](https://pub.dev/packages/flutter_radio_player) plugin.
+The common platform interface of [`flutter_radio_player`](https://pub.dev/packages/flutter_radio_player). Use that package in your app; this one is not meant to be used directly.
 
-This interface allows platform-specific implementations of the `flutter_radio_player` plugin, as well as the plugin itself, to ensure they are supporting the same interface.
+It holds `FlutterRadioPlayerPlatform` and the shared types (`RadioSource`, `RadioPlayerState`, `PlaybackStatus`, `NowPlayingInfo`, `RadioPlayerError`, `RadioPlayerOptions` and friends) that the Android and iOS implementations and the app-facing package agree on.
 
-## Usage
-
-To implement a new platform-specific implementation of `flutter_radio_player`, extend `FlutterRadioPlayerPlatform` with an implementation that performs the platform-specific behavior.
-
-## Note
-
-This package is not intended for direct use by app developers. Instead, use [`flutter_radio_player`](https://pub.dev/packages/flutter_radio_player) which provides the app-facing API.
+To write another implementation, extend `FlutterRadioPlayerPlatform`: every command returns the `RadioPlayerState` after it was applied, and `stateStream` carries the changes.
