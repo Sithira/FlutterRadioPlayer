@@ -1,5 +1,5 @@
 name: flutter_radio_player_platform_interface
-description: A common platform interface for the flutter_radio_player plugin.
+description: "Common platform interface for flutter_radio_player: the player contract plus the shared state, station, option and error types."
 version: 5.0.0-dev.2
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer

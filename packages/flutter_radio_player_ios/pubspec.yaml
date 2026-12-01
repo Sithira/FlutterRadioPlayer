@@ -1,5 +1,5 @@
 name: flutter_radio_player_ios
-description: iOS implementation of flutter_radio_player.
+description: "iOS implementation of flutter_radio_player: AVFoundation playback, lock screen info, and a Swift API for CarPlay and other host code."
 version: 5.0.0-dev.2
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer

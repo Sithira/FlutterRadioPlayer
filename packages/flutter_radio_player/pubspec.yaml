@@ -1,9 +1,15 @@
 name: flutter_radio_player
-description: "Online Radio Player for Flutter with background playback, lock screen controls, and streaming support for Android and iOS."
+description: "Internet radio for Flutter: Shoutcast, Icecast and HLS streams with live song titles, background playback, lock screen and notification controls, Android Auto and CarPlay."
 version: 5.0.0-dev.2
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer
 issue_tracker: https://github.com/Sithira/FlutterRadioPlayer/issues
+topics:
+  - radio
+  - audio
+  - streaming
+  - android-auto
+  - carplay
 
 environment:
   sdk: ^3.12.0

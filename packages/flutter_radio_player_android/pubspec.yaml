@@ -1,5 +1,5 @@
 name: flutter_radio_player_android
-description: Android implementation of flutter_radio_player.
+description: "Android implementation of flutter_radio_player: a Media3 playback service with a media notification, Android Auto browsing, and a Kotlin API."
 version: 5.0.0-dev.2
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer
