@@ -307,6 +307,7 @@ class RadioPlayerOptionsMessage {
     required this.androidStopOnTaskRemoved,
     this.androidNotificationIcon,
     required this.iosAllowUnsupportedHeaders,
+    required this.iosLongFormAudio,
   });
 
   bool wrapAround;
@@ -319,6 +320,8 @@ class RadioPlayerOptionsMessage {
 
   bool iosAllowUnsupportedHeaders;
 
+  bool iosLongFormAudio;
+
   List<Object?> _toList() {
     return <Object?>[
       wrapAround,
@@ -326,6 +329,7 @@ class RadioPlayerOptionsMessage {
       androidStopOnTaskRemoved,
       androidNotificationIcon,
       iosAllowUnsupportedHeaders,
+      iosLongFormAudio,
     ];
   }
 
@@ -340,6 +344,7 @@ class RadioPlayerOptionsMessage {
       androidStopOnTaskRemoved: result[2]! as bool,
       androidNotificationIcon: result[3] as String?,
       iosAllowUnsupportedHeaders: result[4]! as bool,
+      iosLongFormAudio: result[5]! as bool,
     );
   }
 
@@ -352,7 +357,7 @@ class RadioPlayerOptionsMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(wrapAround, other.wrapAround) && _deepEquals(reconnectGiveUpAfterMillis, other.reconnectGiveUpAfterMillis) && _deepEquals(androidStopOnTaskRemoved, other.androidStopOnTaskRemoved) && _deepEquals(androidNotificationIcon, other.androidNotificationIcon) && _deepEquals(iosAllowUnsupportedHeaders, other.iosAllowUnsupportedHeaders);
+    return _deepEquals(wrapAround, other.wrapAround) && _deepEquals(reconnectGiveUpAfterMillis, other.reconnectGiveUpAfterMillis) && _deepEquals(androidStopOnTaskRemoved, other.androidStopOnTaskRemoved) && _deepEquals(androidNotificationIcon, other.androidNotificationIcon) && _deepEquals(iosAllowUnsupportedHeaders, other.iosAllowUnsupportedHeaders) && _deepEquals(iosLongFormAudio, other.iosLongFormAudio);
   }
 
   @override
@@ -361,7 +366,7 @@ class RadioPlayerOptionsMessage {
 
   @override
   String toString() {
-    return 'RadioPlayerOptionsMessage(wrapAround: $wrapAround, reconnectGiveUpAfterMillis: $reconnectGiveUpAfterMillis, androidStopOnTaskRemoved: $androidStopOnTaskRemoved, androidNotificationIcon: $androidNotificationIcon, iosAllowUnsupportedHeaders: $iosAllowUnsupportedHeaders)';
+    return 'RadioPlayerOptionsMessage(wrapAround: $wrapAround, reconnectGiveUpAfterMillis: $reconnectGiveUpAfterMillis, androidStopOnTaskRemoved: $androidStopOnTaskRemoved, androidNotificationIcon: $androidNotificationIcon, iosAllowUnsupportedHeaders: $iosAllowUnsupportedHeaders, iosLongFormAudio: $iosLongFormAudio)';
   }
 }
 

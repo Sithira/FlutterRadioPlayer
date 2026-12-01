@@ -198,7 +198,7 @@ void main() {
             stopOnTaskRemoved: false,
             notificationIcon: 'ic_radio',
           ),
-          ios: IosOptions(allowUnsupportedHeaders: true),
+          ios: IosOptions(allowUnsupportedHeaders: true, longFormAudio: true),
         ),
       );
       expect(options.wrapAround, isFalse);
@@ -206,8 +206,13 @@ void main() {
       expect(options.androidStopOnTaskRemoved, isFalse);
       expect(options.androidNotificationIcon, 'ic_radio');
       expect(options.iosAllowUnsupportedHeaders, isTrue);
+      expect(options.iosLongFormAudio, isTrue);
       expect(
         optionsToMessage(const RadioPlayerOptions()).iosAllowUnsupportedHeaders,
+        isFalse,
+      );
+      expect(
+        optionsToMessage(const RadioPlayerOptions()).iosLongFormAudio,
         isFalse,
       );
     });

@@ -662,3 +662,46 @@ class NowPlayingPublisherTests: XCTestCase {
         XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
     }
 }
+
+class InterruptionPolicyTests: XCTestCase {
+    func testBeganNeedsPlayIntent() {
+        XCTAssertFalse(interruptionBeginsPlayback(playIntent: false, reasonRaw: nil, appWasSuspendedIsReal: true))
+        XCTAssertTrue(interruptionBeginsPlayback(playIntent: true, reasonRaw: nil, appWasSuspendedIsReal: true))
+        XCTAssertTrue(interruptionBeginsPlayback(playIntent: true, reasonRaw: 0, appWasSuspendedIsReal: false))
+    }
+
+    func testAppWasSuspendedIsIgnoredOnlyWhereItIsNotARealInterruption() {
+        XCTAssertFalse(interruptionBeginsPlayback(playIntent: true, reasonRaw: 1, appWasSuspendedIsReal: false))
+        XCTAssertTrue(interruptionBeginsPlayback(playIntent: true, reasonRaw: 1, appWasSuspendedIsReal: true))
+        XCTAssertTrue(interruptionBeginsPlayback(playIntent: true, reasonRaw: 2, appWasSuspendedIsReal: false))
+    }
+
+    func testResumeNeedsInterruptionIntentAndShouldResume() {
+        XCTAssertTrue(resumesAfterInterruption(interrupted: true, playIntent: true, shouldResume: true))
+        XCTAssertFalse(resumesAfterInterruption(interrupted: true, playIntent: true, shouldResume: false))
+        XCTAssertFalse(resumesAfterInterruption(interrupted: true, playIntent: false, shouldResume: true))
+        XCTAssertFalse(resumesAfterInterruption(interrupted: false, playIntent: true, shouldResume: true))
+    }
+
+    func testRouteLossActions() {
+        XCTAssertEqual(routeLossAction(reason: .oldDeviceUnavailable, playerPaused: true), .clearIntentNow)
+        XCTAssertEqual(routeLossAction(reason: .oldDeviceUnavailable, playerPaused: false), .clearIntentWhenPaused)
+        XCTAssertEqual(routeLossAction(reason: .newDeviceAvailable, playerPaused: false), .ignore)
+        XCTAssertEqual(routeLossAction(reason: .categoryChange, playerPaused: true), .ignore)
+    }
+
+    func testPendingRouteLossClearsOnlyOnceThePlayerPauses() {
+        XCTAssertTrue(routeLossClearsIntent(pendingRouteLoss: true, playerPaused: true))
+        XCTAssertFalse(routeLossClearsIntent(pendingRouteLoss: true, playerPaused: false))
+        XCTAssertFalse(routeLossClearsIntent(pendingRouteLoss: false, playerPaused: true))
+    }
+
+    func testRouteSharingPolicy() {
+        XCTAssertEqual(routeSharingPolicy(longFormAudio: true), .longFormAudio)
+        XCTAssertEqual(routeSharingPolicy(longFormAudio: false), .default)
+    }
+
+    func testLongFormAudioOptionDefaultsOff() {
+        XCTAssertFalse(RadioPlayerOptionsInfo().longFormAudio)
+    }
+}

@@ -132,7 +132,10 @@ class AndroidOptions {
 @immutable
 class IosOptions {
   /// Creates iOS options.
-  const IosOptions({this.allowUnsupportedHeaders = false});
+  const IosOptions({
+    this.allowUnsupportedHeaders = false,
+    this.longFormAudio = false,
+  });
 
   /// Whether to send every `RadioSource.headers` entry through
   /// `AVURLAssetHTTPHeaderFieldsKey`. Apple says this key is not a supported
@@ -142,11 +145,20 @@ class IosOptions {
   /// through Apple's documented asset options; other headers are dropped.
   final bool allowUnsupportedHeaders;
 
+  /// Whether to activate the audio session with the long-form audio routing
+  /// policy (`AVAudioSession.RouteSharingPolicy.longFormAudio`).
+  ///
+  /// Long-form audio routes to AirPlay and Bluetooth receivers that can buffer
+  /// ahead, and is the policy Apple recommends for spoken-word and radio apps.
+  /// When `false`, the default policy is used.
+  final bool longFormAudio;
+
   /// Returns a copy with the given fields replaced.
-  IosOptions copyWith({bool? allowUnsupportedHeaders}) {
+  IosOptions copyWith({bool? allowUnsupportedHeaders, bool? longFormAudio}) {
     return IosOptions(
       allowUnsupportedHeaders:
           allowUnsupportedHeaders ?? this.allowUnsupportedHeaders,
+      longFormAudio: longFormAudio ?? this.longFormAudio,
     );
   }
 
@@ -154,12 +166,14 @@ class IosOptions {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is IosOptions &&
-          allowUnsupportedHeaders == other.allowUnsupportedHeaders;
+          allowUnsupportedHeaders == other.allowUnsupportedHeaders &&
+          longFormAudio == other.longFormAudio;
 
   @override
-  int get hashCode => allowUnsupportedHeaders.hashCode;
+  int get hashCode => Object.hash(allowUnsupportedHeaders, longFormAudio);
 
   @override
   String toString() =>
-      'IosOptions(allowUnsupportedHeaders: $allowUnsupportedHeaders)';
+      'IosOptions(allowUnsupportedHeaders: $allowUnsupportedHeaders, '
+      'longFormAudio: $longFormAudio)';
 }

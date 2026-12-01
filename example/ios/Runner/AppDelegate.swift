@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import MediaPlayer
 import UIKit
@@ -39,6 +40,23 @@ import flutter_radio_player_ios
         result(RadioPlayerCore.existing != nil)
       case "playerNotification":
         result(Self.playerNotification())
+      case "postInterruption":
+        let arguments = call.arguments as? [String: Any] ?? [:]
+        let began = arguments["began"] as? Bool ?? true
+        var info: [AnyHashable: Any] = [
+          AVAudioSessionInterruptionTypeKey: (began
+            ? AVAudioSession.InterruptionType.began : .ended).rawValue,
+        ]
+        if !began, arguments["shouldResume"] as? Bool == true {
+          info[AVAudioSessionInterruptionOptionKey] = AVAudioSession.InterruptionOptions.shouldResume.rawValue
+        }
+        NotificationCenter.default.post(
+          name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), userInfo: info)
+        result(nil)
+      case "postMediaServicesReset":
+        NotificationCenter.default.post(
+          name: AVAudioSession.mediaServicesWereResetNotification, object: AVAudioSession.sharedInstance())
+        result(nil)
       case "destroySecondEngine":
         self.secondEngine?.destroyContext()
         self.secondEngine = nil

@@ -45,6 +45,7 @@ class RadioPlayerOptionsMessage {
   late bool androidStopOnTaskRemoved;
   late String? androidNotificationIcon;
   late bool iosAllowUnsupportedHeaders;
+  late bool iosLongFormAudio;
 }
 
 @HostApi()

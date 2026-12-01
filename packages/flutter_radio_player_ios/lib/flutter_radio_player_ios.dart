@@ -130,4 +130,5 @@ RadioPlayerOptionsMessage optionsToMessage(RadioPlayerOptions options) =>
       androidStopOnTaskRemoved: options.android.stopOnTaskRemoved,
       androidNotificationIcon: options.android.notificationIcon,
       iosAllowUnsupportedHeaders: options.ios.allowUnsupportedHeaders,
+      iosLongFormAudio: options.ios.longFormAudio,
     );

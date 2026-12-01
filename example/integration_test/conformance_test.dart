@@ -22,7 +22,10 @@ Object _iosUntil(String reason) =>
 
 final Object _androidOnly = Platform.isAndroid
     ? false
-    : 'iOS interruptions are a manual checklist entry (FRP5-069)';
+    : 'Android audio focus; iOS is covered by the interruption group';
+final Object _iosOnly = Platform.isIOS
+    ? false
+    : 'iOS audio session notifications; Android is covered by audio focus';
 late IcyServer server;
 
 List<RadioSource> _stations(int count) => [
@@ -653,6 +656,69 @@ void main() {
       await player.play();
       await _audible();
     }, skip: _androidOnly);
+  });
+
+  group('C9 iOS interruptions', () {
+    Future<void> interrupt({bool shouldResume = false}) =>
+        _host.invokeMethod<void>('postInterruption', {
+          'began': false,
+          'shouldResume': shouldResume,
+        });
+    Future<void> beginInterruption() =>
+        _host.invokeMethod<void>('postInterruption', {'began': true});
+
+    test('began pauses without an error', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      await beginInterruption();
+      await _until((s) => s.status == PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+      expect(player.state.isPlaying, isFalse);
+    }, skip: _iosOnly);
+
+    test('ended with shouldResume resumes', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      await beginInterruption();
+      await _until((s) => s.status == PlaybackStatus.paused);
+      await interrupt(shouldResume: true);
+      await _audible();
+    }, skip: _iosOnly);
+
+    test('ended without shouldResume stays paused', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      await beginInterruption();
+      await _until((s) => s.status == PlaybackStatus.paused);
+      await interrupt();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+      await player.play();
+      await _audible();
+    }, skip: _iosOnly);
+
+    test('an interruption while paused never starts playback', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      await player.pause();
+      await beginInterruption();
+      await interrupt(shouldResume: true);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(player.state.status, PlaybackStatus.paused);
+    }, skip: _iosOnly);
+
+    test('a media services reset leaves paused and play() works', () async {
+      await player.setSources(_stations(1), autoPlay: true);
+      await _audible();
+      await _host.invokeMethod<void>('postMediaServicesReset');
+      await _until((s) => s.status == PlaybackStatus.paused);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(player.state.status, PlaybackStatus.paused);
+      expect(player.state.error, isNull);
+      await player.play();
+      await _audible();
+    }, skip: _iosOnly);
   });
 
   group('C13 live resume', () {

@@ -216,6 +216,7 @@ void main() {
       expect(options.android.stopOnTaskRemoved, isTrue);
       expect(options.android.notificationIcon, isNull);
       expect(options.ios.allowUnsupportedHeaders, isFalse);
+      expect(options.ios.longFormAudio, isFalse);
       expect(ReconnectPolicy.none.giveUpAfter, Duration.zero);
     });
 
@@ -258,6 +259,11 @@ void main() {
         const IosOptions(allowUnsupportedHeaders: true).copyWith(),
         const IosOptions(allowUnsupportedHeaders: true),
       );
+      expect(
+        const IosOptions().copyWith(longFormAudio: true),
+        const IosOptions(longFormAudio: true),
+      );
+      expect(const IosOptions(longFormAudio: true), isNot(const IosOptions()));
     });
   });
 }

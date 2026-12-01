@@ -33,6 +33,8 @@ public final class RadioPlayerCore: NSObject {
     private var currentIndex: Int?
     private var playIntent = false
     private var interrupted = false
+    private var pendingRouteLoss = false
+    private var routeLossWork: DispatchWorkItem?
     private var nowPlayingTitle: String?
     private var error: RadioPlayerError?
     private var options = RadioPlayerOptionsInfo()
@@ -70,6 +72,10 @@ public final class RadioPlayerCore: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(interruption(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         center.addObserver(self, selector: #selector(routeChange(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(mediaServicesReset(_:)),
+            name: AVAudioSession.mediaServicesWereResetNotification, object: nil
+        )
     }
 
     // MARK: Public API
@@ -107,7 +113,9 @@ public final class RadioPlayerCore: NSObject {
 
     @discardableResult
     public func setOptions(_ options: RadioPlayerOptionsInfo) -> RadioPlayerSnapshot {
+        let policyChanged = self.options.longFormAudio != options.longFormAudio
         self.options = options
+        if policyChanged && sessionActive { configureSession() }
         updateRemoteCommands()
         return commit()
     }
@@ -376,6 +384,15 @@ public final class RadioPlayerCore: NSObject {
 
     private func playerFailed(_ failed: AVPlayer) {
         guard failed === player else { return }
+        rebuildPlayer()
+        guard playIntent else {
+            commit()
+            return
+        }
+        lose(RadioPlayerError(code: .unknown, message: "The audio player failed"), retryable: true)
+    }
+
+    private func rebuildPlayer() {
         let volume = player.volume
         playerObservations.forEach { $0.invalidate() }
         playerObservations = []
@@ -383,11 +400,6 @@ public final class RadioPlayerCore: NSObject {
         player = AVPlayer()
         player.volume = volume
         observePlayer()
-        guard playIntent else {
-            commit()
-            return
-        }
-        lose(RadioPlayerError(code: .unknown, message: "The audio player failed"), retryable: true)
     }
 
     private func itemStatusChanged(_ changed: AVPlayerItem) {
@@ -568,6 +580,9 @@ public final class RadioPlayerCore: NSObject {
     }
 
     private func timeControlChanged() {
+        if routeLossClearsIntent(pendingRouteLoss: pendingRouteLoss, playerPaused: player.timeControlStatus == .paused) {
+            clearIntentAfterRouteLoss()
+        }
         evaluateStall()
         reconnectProgress()
         commit()
@@ -578,20 +593,27 @@ public final class RadioPlayerCore: NSObject {
               let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         let optionsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        let reasonRaw = info[AVAudioSessionInterruptionReasonKey] as? UInt
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 switch type {
                 case .began:
-                    guard self.playIntent else { return }
+                    let appWasSuspendedIsReal: Bool
+                    if #available(iOS 16, *) { appWasSuspendedIsReal = true } else { appWasSuspendedIsReal = false }
+                    guard interruptionBeginsPlayback(
+                        playIntent: self.playIntent, reasonRaw: reasonRaw, appWasSuspendedIsReal: appWasSuspendedIsReal
+                    ) else { return }
                     self.interrupted = true
                     self.player.pause()
                     self.startPauseClock()
                 case .ended:
                     let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
-                    if self.interrupted && self.playIntent && shouldResume {
-                        self.startPlayback()
-                    }
+                    let resume = resumesAfterInterruption(
+                        interrupted: self.interrupted, playIntent: self.playIntent, shouldResume: shouldResume
+                    )
+                    if self.interrupted && !resume { self.playIntent = false }
                     self.interrupted = false
+                    if resume { self.startPlayback() }
                 @unknown default:
                     break
                 }
@@ -602,11 +624,63 @@ public final class RadioPlayerCore: NSObject {
 
     @objc private nonisolated func routeChange(_ notification: Notification) {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              let reason = AVAudioSession.RouteChangeReason(rawValue: raw),
-              reason == .oldDeviceUnavailable else { return }
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { _ = self.pause() }
+            MainActor.assumeIsolated { self.routeChanged(reason: reason) }
         }
+    }
+
+    private func routeChanged(reason: AVAudioSession.RouteChangeReason) {
+        switch routeLossAction(reason: reason, playerPaused: player.timeControlStatus == .paused) {
+        case .ignore:
+            break
+        case .clearIntentNow:
+            clearIntentAfterRouteLoss()
+        case .clearIntentWhenPaused:
+            pendingRouteLoss = true
+            routeLossWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.pendingRouteLoss = false
+                    self?.routeLossWork = nil
+                }
+            }
+            routeLossWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        }
+    }
+
+    private func clearIntentAfterRouteLoss() {
+        pendingRouteLoss = false
+        routeLossWork?.cancel()
+        routeLossWork = nil
+        guard playIntent else { return }
+        playIntent = false
+        interrupted = false
+        cancelReconnect()
+        startPauseClock()
+        commit()
+    }
+
+    @objc private nonisolated func mediaServicesReset(_ notification: Notification) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.servicesWereReset() }
+        }
+    }
+
+    private func servicesWereReset() {
+        playIntent = false
+        interrupted = false
+        pendingRouteLoss = false
+        routeLossWork?.cancel()
+        routeLossWork = nil
+        cancelReconnect()
+        rebuildPlayer()
+        if sessionActive {
+            configureSession()
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        commit()
     }
 
     // MARK: Snapshot
@@ -645,12 +719,17 @@ public final class RadioPlayerCore: NSObject {
 
     private func activateSession() {
         if !sessionActive {
-            let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .default)
-            try? session.setActive(true)
+            configureSession()
+            try? AVAudioSession.sharedInstance().setActive(true)
             sessionActive = true
         }
         registerRemoteCommands()
+    }
+
+    private func configureSession() {
+        try? AVAudioSession.sharedInstance().setCategory(
+            .playback, mode: .default, policy: routeSharingPolicy(longFormAudio: options.longFormAudio)
+        )
     }
 
     private func deactivateSession() {

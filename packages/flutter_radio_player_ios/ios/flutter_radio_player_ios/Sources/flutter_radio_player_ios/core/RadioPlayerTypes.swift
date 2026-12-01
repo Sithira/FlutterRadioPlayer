@@ -69,10 +69,18 @@ public struct RadioPlayerOptionsInfo: Sendable, Equatable {
 
     public var allowUnsupportedHeaders: Bool
 
-    public init(wrapAround: Bool = true, reconnectGiveUpAfter: TimeInterval = 300, allowUnsupportedHeaders: Bool = false) {
+    public var longFormAudio: Bool
+
+    public init(
+        wrapAround: Bool = true,
+        reconnectGiveUpAfter: TimeInterval = 300,
+        allowUnsupportedHeaders: Bool = false,
+        longFormAudio: Bool = false
+    ) {
         self.wrapAround = wrapAround
         self.reconnectGiveUpAfter = reconnectGiveUpAfter
         self.allowUnsupportedHeaders = allowUnsupportedHeaders
+        self.longFormAudio = longFormAudio
     }
 }
 
