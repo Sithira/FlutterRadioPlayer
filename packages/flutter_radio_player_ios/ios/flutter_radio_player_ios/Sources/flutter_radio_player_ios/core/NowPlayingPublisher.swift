@@ -28,6 +28,7 @@ final class NowPlayingPublisher {
     private let fetcher: any ArtworkFetching
     private let appName: String
     private let write: @MainActor ([String: Any]?) -> Void
+    private let writeState: @MainActor (MPNowPlayingPlaybackState) -> Void
 
     private var input: (snapshot: RadioPlayerSnapshot, active: Bool)?
     private var published = false
@@ -39,11 +40,13 @@ final class NowPlayingPublisher {
     init(
         fetcher: any ArtworkFetching = URLSessionArtworkFetcher(),
         appName: String = NowPlayingPublisher.defaultAppName,
-        write: @escaping @MainActor ([String: Any]?) -> Void = { MPNowPlayingInfoCenter.default().nowPlayingInfo = $0 }
+        write: @escaping @MainActor ([String: Any]?) -> Void = { MPNowPlayingInfoCenter.default().nowPlayingInfo = $0 },
+        writeState: @escaping @MainActor (MPNowPlayingPlaybackState) -> Void = { MPNowPlayingInfoCenter.default().playbackState = $0 }
     ) {
         self.fetcher = fetcher
         self.appName = appName
         self.write = write
+        self.writeState = writeState
     }
 
     nonisolated static var defaultAppName: String {
@@ -65,6 +68,7 @@ final class NowPlayingPublisher {
         syncArtwork(for: source)
         let artwork = loadingKey.flatMap { cache[$0] }
         write(nowPlayingInfo(for: input.snapshot, appName: appName, artwork: artwork))
+        writeState(input.snapshot.status == .playing || input.snapshot.status == .loading ? .playing : .paused)
         published = true
     }
 
@@ -74,6 +78,7 @@ final class NowPlayingPublisher {
         guard published else { return }
         published = false
         write(nil)
+        writeState(.stopped)
     }
 
     private func cancelLoad() {
@@ -89,7 +94,7 @@ final class NowPlayingPublisher {
         cancelLoad()
         loadingKey = key
         guard let key, cache[key] == nil else { return }
-        if let file = source.artworkFile {
+        if let file = source.artworkFilePath {
             if let image = UIImage(contentsOfFile: file) { cache[key] = Self.artwork(from: image) }
             return
         }

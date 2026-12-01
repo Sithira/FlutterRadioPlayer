@@ -3,18 +3,18 @@ import UIKit
 
 /// One instance per Flutter engine; all of them drive `RadioPlayerCore.acquire()`.
 public final class FlutterRadioPlayerPlugin: NSObject, FlutterPlugin, RadioPlayerHostApi {
-    private let registrar: FlutterPluginRegistrar
     private let stateHandler = StateStreamHandler()
 
-    init(registrar: FlutterPluginRegistrar) {
-        self.registrar = registrar
-    }
-
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let instance = FlutterRadioPlayerPlugin(registrar: registrar)
+        let instance = FlutterRadioPlayerPlugin()
         RadioPlayerHostApiSetup.setUp(binaryMessenger: registrar.messenger(), api: instance)
         OnStateChangedStreamHandler.register(with: registrar.messenger(), streamHandler: instance.stateHandler)
         registrar.publish(instance)
+        MainActor.assumeIsolated {
+            RadioPlayerCore.setAssetPathResolver { asset in
+                Bundle.main.path(forResource: registrar.lookupKey(forAsset: asset), ofType: nil)
+            }
+        }
     }
 
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
@@ -73,14 +73,10 @@ public final class FlutterRadioPlayerPlugin: NSObject, FlutterPlugin, RadioPlaye
     }
 
     private func sourceInfo(_ message: RadioSourceMessage) -> RadioSourceInfo {
-        var info = RadioSourceInfo(
+        RadioSourceInfo(
             url: message.url, id: message.id, title: message.title,
             artwork: message.artwork, headers: message.headers
         )
-        if let artwork = message.artwork, !artwork.hasPrefix("http://"), !artwork.hasPrefix("https://") {
-            info.artworkFile = Bundle.main.path(forResource: registrar.lookupKey(forAsset: artwork), ofType: nil)
-        }
-        return info
     }
 }
 

@@ -30,8 +30,8 @@ public struct RadioSourceInfo: Sendable, Equatable, CustomStringConvertible {
     public let artwork: String?
     public let headers: [String: String]
 
-    /// Local file the artwork is loaded from; set by the Flutter plugin for asset paths.
-    var artworkFile: String?
+    /// Local file of a non-http(s) artwork, found through `RadioPlayerCore.setAssetPathResolver`.
+    public internal(set) var artworkFilePath: String?
 
     public init(
         url: String,

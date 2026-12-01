@@ -28,6 +28,21 @@ public final class RadioPlayerCore: NSObject {
     /// The shared player if one exists; never creates it.
     public static var existing: RadioPlayerCore? { shared }
 
+    private static var restoreProvider: (any RadioPlayerRestoreProvider)?
+    private static var restoreAsked = false
+    private static var assetPathResolver: (@MainActor (String) -> String?)?
+
+    /// Registers the host's source of a saved list; call it before a car scene can connect.
+    public static func setRestoreProvider(_ provider: (any RadioPlayerRestoreProvider)?) {
+        restoreProvider = provider
+        restoreAsked = false
+    }
+
+    /// Maps a non-http(s) artwork string (a Flutter asset key) to a file path, so the core can load it without Flutter.
+    public static func setAssetPathResolver(_ resolver: (@MainActor (String) -> String?)?) {
+        assetPathResolver = resolver
+    }
+
     private var player = AVPlayer()
     private var sources: [RadioSourceInfo] = []
     private var currentIndex: Int?
@@ -98,7 +113,7 @@ public final class RadioPlayerCore: NSObject {
             old: sources, oldIndex: currentIndex, new: newSources, initialIndex: initialIndex,
             id: { $0.id }, sameStream: { $0.sameStream(as: $1) }
         )
-        sources = newSources
+        sources = newSources.map(resolvingArtwork)
         currentIndex = selection.index
         if selection.index == nil {
             turnOff()
@@ -109,6 +124,18 @@ public final class RadioPlayerCore: NSObject {
         }
         if autoPlay && !sources.isEmpty { startPlayback() }
         return commit()
+    }
+
+    /// When the player has no sources, asks the restore provider once for a saved list and loads it without playing.
+    @discardableResult
+    public func restoreIfNeeded() -> RadioPlayerSnapshot {
+        guard sources.isEmpty, !Self.restoreAsked else { return snapshot }
+        Self.restoreAsked = true
+        guard let restored = Self.restoreProvider?.restore(), !restored.sources.isEmpty else { return snapshot }
+        let index = restored.sources.indices.contains(restored.currentIndex) ? restored.currentIndex : 0
+        guard let restoredSnapshot = try? setSources(restored.sources, initialIndex: index, autoPlay: false) else { return snapshot }
+        registerRemoteCommands()
+        return restoredSnapshot
     }
 
     @discardableResult
@@ -177,6 +204,15 @@ public final class RadioPlayerCore: NSObject {
     private var currentSource: RadioSourceInfo? {
         guard let currentIndex, sources.indices.contains(currentIndex) else { return nil }
         return sources[currentIndex]
+    }
+
+    private func resolvingArtwork(_ source: RadioSourceInfo) -> RadioSourceInfo {
+        var source = source
+        source.artworkFilePath = nil
+        guard let artwork = source.artwork, !artwork.isEmpty,
+              !artwork.hasPrefix("http://"), !artwork.hasPrefix("https://") else { return source }
+        source.artworkFilePath = Self.assetPathResolver?(artwork)
+        return source
     }
 
     private func step(_ delta: Int) -> RadioPlayerSnapshot {
@@ -775,6 +811,7 @@ public final class RadioPlayerCore: NSObject {
     }
 
     @objc private func remotePlay(_ event: MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        restoreIfNeeded()
         _ = try? play()
         return .success
     }
