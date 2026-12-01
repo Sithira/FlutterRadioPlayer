@@ -19,6 +19,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		C0A1000000000000000000A1 /* RestoreStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1000000000000000000B1 /* RestoreStore.swift */; };
 		C0A1000000000000000000A2 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1000000000000000000B2 /* CarPlaySceneDelegate.swift */; };
+		C0A1000000000000000000A9 /* HostPlayerSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1000000000000000000B9 /* HostPlayerSample.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,6 +71,7 @@
 		C0A1000000000000000000B1 /* RestoreStore.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RestoreStore.swift; sourceTree = "<group>"; };
 		C0A1000000000000000000B2 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		C0A1000000000000000000B3 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		C0A1000000000000000000B9 /* HostPlayerSample.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HostPlayerSample.swift; sourceTree = "<group>"; };
 		E0C2C8EEBCD98AD2776B881F /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
 		FFE4C89F4F06F3E0301DF255 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -157,6 +159,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				C0A1000000000000000000B1 /* RestoreStore.swift */,
 				C0A1000000000000000000B2 /* CarPlaySceneDelegate.swift */,
+				C0A1000000000000000000B9 /* HostPlayerSample.swift */,
 				C0A1000000000000000000B3 /* Runner.entitlements */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -379,6 +382,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				C0A1000000000000000000A1 /* RestoreStore.swift in Sources */,
 				C0A1000000000000000000A2 /* CarPlaySceneDelegate.swift in Sources */,
+				C0A1000000000000000000A9 /* HostPlayerSample.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

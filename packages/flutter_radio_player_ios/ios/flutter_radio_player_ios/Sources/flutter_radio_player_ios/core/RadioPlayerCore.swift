@@ -72,6 +72,7 @@ public final class RadioPlayerCore: NSObject {
     private var loggedHTTPStatus: Int?
     private var endProbe: StreamProbe?
     private var metadataOutput: AVPlayerItemMetadataOutput?
+    private lazy var metadataForwarder = MetadataForwarder(core: self)
     private var sessionActive = false
     private var remoteCommandsRegistered = false
     private let nowPlaying = NowPlayingPublisher()
@@ -313,7 +314,7 @@ public final class RadioPlayerCore: NSObject {
         )
         let item = AVPlayerItem(asset: asset)
         let output = AVPlayerItemMetadataOutput(identifiers: titleMetadataIdentifiers.map(\.rawValue))
-        output.setDelegate(self, queue: .main)
+        output.setDelegate(metadataForwarder, queue: .main)
         item.add(output)
         metadataOutput = output
         itemStatusObservation = item.observe(\.status) { [weak self] item, _ in
@@ -837,17 +838,29 @@ public final class RadioPlayerCore: NSObject {
     }
 }
 
-extension RadioPlayerCore: AVPlayerItemMetadataOutputPushDelegate {
-    public nonisolated func metadataOutput(
+extension RadioPlayerCore {
+    fileprivate func receivedStreamTitle(_ title: String, from output: AVPlayerItemMetadataOutput) {
+        guard output === metadataOutput, title != nowPlayingTitle else { return }
+        nowPlayingTitle = title
+        commit()
+    }
+}
+
+private final class MetadataForwarder: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+    private weak var core: RadioPlayerCore?
+
+    @MainActor
+    init(core: RadioPlayerCore) {
+        self.core = core
+    }
+
+    nonisolated func metadataOutput(
         _ output: AVPlayerItemMetadataOutput,
         didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
         from track: AVPlayerItemTrack?
     ) {
         let title = groups.lazy.flatMap(\.items).compactMap { streamTitle(identifier: $0.identifier, value: $0.stringValue) }.first
-        MainActor.assumeIsolated {
-            guard let title, output === self.metadataOutput, title != self.nowPlayingTitle else { return }
-            self.nowPlayingTitle = title
-            self.commit()
-        }
+        guard let title else { return }
+        MainActor.assumeIsolated { core?.receivedStreamTitle(title, from: output) }
     }
 }
