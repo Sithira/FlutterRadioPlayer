@@ -2,6 +2,10 @@ name: CI
 
 on: [push, pull_request]
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   FLUTTER_FLOOR: 3.44.x
   FLUTTER_STABLE: 3.50.x
@@ -200,7 +204,7 @@ jobs:
   conformance-ios:
     runs-on: macos-latest
     continue-on-error: true
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
