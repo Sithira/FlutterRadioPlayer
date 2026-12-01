@@ -1,4 +1,4 @@
-![logo](./flutter_radio_player_logo.png)
+<p align="center"><img src="flutter_radio_player_logo.png" alt="Flutter Radio Player logo: a friendly purple radio with an antenna" width="480"></p>
 
 # Flutter Radio Player
 

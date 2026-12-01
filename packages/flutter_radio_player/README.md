@@ -1,6 +1,6 @@
 <!-- Generated from the root README.md by tool/sync_readme.dart. Edit the root README and run the script. -->
 
-![logo](https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/flutter_radio_player_logo.png)
+<p align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/flutter_radio_player_logo.png" alt="Flutter Radio Player logo: a friendly purple radio with an antenna" width="480"></p>
 
 # Flutter Radio Player
 
