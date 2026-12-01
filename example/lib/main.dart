@@ -9,11 +9,12 @@ const stations = [
   RadioSource(
     url: 'https://s2-webradio.antenne.de/chillout?icy=https',
     title: 'Antenne Chillout',
+    artwork: 'https://www.antenne.de/media/cache/3/version/176938/chillout-antenne-logo-digital-quadrat-ohne-outline-2026-1000px-v1.png/42b456657b136ac8.jpg',
   ),
   RadioSource(
     url: 'https://radio.lotustechnologieslk.net:2020/stream/sunfmgarden?icy=https',
     title: 'SunFM - Sri Lanka',
-    artwork: 'images/sample-cover.jpg',
+    artwork: 'https://www.sunfm.lk/assets/images/liveradio/logo.png',
   ),
   RadioSource(
     url: 'http://stream.riverradio.com:8000/wcvofm.aac',
@@ -97,7 +98,11 @@ class PlayerView extends StatelessWidget {
             color: colors.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(24),
           ),
-          child: Icon(Icons.radio, size: 80, color: colors.primary),
+          clipBehavior: Clip.antiAlias,
+          child: _Artwork(
+            artwork: state.currentSource?.artwork,
+            fallback: Icon(Icons.radio, size: 80, color: colors.primary),
+          ),
         ),
         const SizedBox(height: 24),
         Padding(
@@ -220,22 +225,55 @@ class _StationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final icon = CircleAvatar(
+      backgroundColor: active ? colors.primary : colors.surfaceContainerHighest,
+      child: Icon(
+        active ? Icons.equalizer_rounded : Icons.radio_rounded,
+        color: active ? colors.onPrimary : colors.onSurfaceVariant,
+        size: 20,
+      ),
+    );
+    final hasArtwork = source.artwork?.isNotEmpty ?? false;
     return ListTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       selected: active,
       selectedTileColor: colors.primaryContainer.withValues(alpha: 0.3),
-      leading: CircleAvatar(
-        backgroundColor: active
-            ? colors.primary
-            : colors.surfaceContainerHighest,
-        child: Icon(
-          active ? Icons.equalizer_rounded : Icons.radio_rounded,
-          color: active ? colors.onPrimary : colors.onSurfaceVariant,
-          size: 20,
-        ),
-      ),
+      leading: hasArtwork
+          ? ClipOval(
+              child: SizedBox.square(
+                dimension: 40,
+                child: _Artwork(artwork: source.artwork, fallback: icon),
+              ),
+            )
+          : icon,
+      trailing: active && hasArtwork
+          ? Icon(Icons.equalizer_rounded, color: colors.primary)
+          : null,
       title: Text(source.title ?? source.url),
       onTap: onTap,
+    );
+  }
+}
+
+class _Artwork extends StatelessWidget {
+  const _Artwork({required this.artwork, required this.fallback});
+
+  final String? artwork;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final artwork = this.artwork;
+    if (artwork == null || artwork.isEmpty) return fallback;
+    final isRemote =
+        artwork.startsWith('http://') || artwork.startsWith('https://');
+    return ColoredBox(
+      color: Colors.white,
+      child: Image(
+        image: isRemote ? NetworkImage(artwork) : AssetImage(artwork),
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => fallback,
+      ),
     );
   }
 }

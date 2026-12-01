@@ -3,6 +3,7 @@ import MediaPlayer
 import UIKit
 import XCTest
 
+@testable import Runner
 @testable import flutter_radio_player_ios
 
 private func fixture(_ name: String, section: String = "cases") throws -> [[String: Any]] {
@@ -539,8 +540,13 @@ class NowPlayingInfoTests: XCTestCase {
 @MainActor
 class NowPlayingPublisherTests: XCTestCase {
     private var written: [[String: Any]?] = []
+    private var states: [MPNowPlayingPlaybackState] = []
     private let fetcher = FakeFetcher()
-    private lazy var publisher = NowPlayingPublisher(fetcher: fetcher, appName: "App") { [unowned self] in written.append($0) }
+    private lazy var publisher = NowPlayingPublisher(
+        fetcher: fetcher, appName: "App",
+        write: { [unowned self] in written.append($0) },
+        writeState: { [unowned self] in states.append($0) }
+    )
 
     private func source(_ name: String, artwork: String? = nil) -> RadioSourceInfo {
         RadioSourceInfo(url: "https://\(name).example/s", title: name, artwork: artwork)
@@ -556,6 +562,17 @@ class NowPlayingPublisherTests: XCTestCase {
         publisher.render(snapshot(status: .paused, sources: [source("A", artwork: "https://art.example/a.png")]), active: false)
         XCTAssertTrue(written.isEmpty)
         XCTAssertTrue(fetcher.fetches.isEmpty)
+        XCTAssertTrue(states.isEmpty)
+    }
+
+    func testPlaybackStateFollowsTheStatusAndStopsOnClear() {
+        let list = [source("A")]
+        publisher.render(snapshot(status: .loading, sources: list), active: true)
+        publisher.render(snapshot(status: .playing, sources: list), active: true)
+        publisher.render(snapshot(status: .paused, sources: list), active: true)
+        publisher.render(snapshot(status: .error, sources: list), active: true)
+        publisher.render(snapshot(status: .paused, sources: list), active: false)
+        XCTAssertEqual(states, [.playing, .playing, .paused, .paused, .stopped])
     }
 
     func testBecomingInactiveClearsAndCancelsTheDownload() {
@@ -643,7 +660,7 @@ class NowPlayingPublisherTests: XCTestCase {
         try XCTUnwrap(solidImage(12).pngData()).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         var asset = source("A", artwork: "assets/a.png")
-        asset.artworkFile = file.path
+        asset.artworkFilePath = file.path
         publisher.render(snapshot(sources: [asset]), active: true)
         XCTAssertTrue(fetcher.fetches.isEmpty)
         XCTAssertEqual(artworkSize(lastInfo), CGSize(width: 12, height: 12))
@@ -703,5 +720,202 @@ class InterruptionPolicyTests: XCTestCase {
 
     func testLongFormAudioOptionDefaultsOff() {
         XCTAssertFalse(RadioPlayerOptionsInfo().longFormAudio)
+    }
+}
+
+@MainActor
+private final class StubRestoreProvider: RadioPlayerRestoreProvider {
+    var result: RestoredPlayer?
+    private(set) var asked = 0
+
+    init(_ result: RestoredPlayer?) { self.result = result }
+
+    func restore() -> RestoredPlayer? {
+        asked += 1
+        return result
+    }
+}
+
+@MainActor
+class RestoreProviderTests: XCTestCase {
+    private let list = (0..<3).map { RadioSourceInfo(url: "https://s\($0).example/s", title: "S\($0)") }
+
+    override func setUpWithError() throws {
+        RadioPlayerCore.setRestoreProvider(nil)
+        RadioPlayerCore.setAssetPathResolver(nil)
+        try RadioPlayerCore.acquire().setSources([])
+    }
+
+    override func tearDownWithError() throws {
+        RadioPlayerCore.setRestoreProvider(nil)
+        RadioPlayerCore.setAssetPathResolver(nil)
+        try RadioPlayerCore.acquire().setSources([])
+    }
+
+    func testProviderRestoresListAndIndexWithoutPlaying() {
+        let provider = StubRestoreProvider(RestoredPlayer(sources: list, currentIndex: 2))
+        RadioPlayerCore.setRestoreProvider(provider)
+        let core = RadioPlayerCore.acquire()
+        let snapshot = core.restoreIfNeeded()
+        XCTAssertEqual(snapshot.sources, list)
+        XCTAssertEqual(snapshot.currentIndex, 2)
+        XCTAssertEqual(snapshot.status, .paused)
+        XCTAssertNil(snapshot.error)
+        XCTAssertEqual(core.snapshot, snapshot)
+    }
+
+    func testProviderIsAskedOnlyOnce() throws {
+        let provider = StubRestoreProvider(RestoredPlayer(sources: list, currentIndex: 1))
+        RadioPlayerCore.setRestoreProvider(provider)
+        let core = RadioPlayerCore.acquire()
+        core.restoreIfNeeded()
+        try core.setSources([])
+        core.restoreIfNeeded()
+        XCTAssertEqual(provider.asked, 1)
+        XCTAssertTrue(core.snapshot.sources.isEmpty)
+    }
+
+    func testNoProviderRestoresNothing() {
+        let core = RadioPlayerCore.acquire()
+        let snapshot = core.restoreIfNeeded()
+        XCTAssertTrue(snapshot.sources.isEmpty)
+        XCTAssertEqual(snapshot.status, .idle)
+    }
+
+    func testProviderReturningNilRestoresNothing() {
+        let provider = StubRestoreProvider(nil)
+        RadioPlayerCore.setRestoreProvider(provider)
+        let snapshot = RadioPlayerCore.acquire().restoreIfNeeded()
+        XCTAssertTrue(snapshot.sources.isEmpty)
+        XCTAssertEqual(snapshot.status, .idle)
+        XCTAssertEqual(provider.asked, 1)
+    }
+
+    func testExistingSourcesAreNotReplacedOrAsked() throws {
+        let provider = StubRestoreProvider(RestoredPlayer(sources: list, currentIndex: 0))
+        RadioPlayerCore.setRestoreProvider(provider)
+        let core = RadioPlayerCore.acquire()
+        let own = [RadioSourceInfo(url: "https://own.example/s")]
+        try core.setSources(own)
+        core.restoreIfNeeded()
+        XCTAssertEqual(core.snapshot.sources, own)
+        XCTAssertEqual(provider.asked, 0)
+    }
+
+    func testIndexOutsideTheListStartsAtZero() {
+        RadioPlayerCore.setRestoreProvider(StubRestoreProvider(RestoredPlayer(sources: list, currentIndex: 9)))
+        XCTAssertEqual(RadioPlayerCore.acquire().restoreIfNeeded().currentIndex, 0)
+    }
+
+    func testRegisteringAProviderAgainAllowsAnotherAsk() throws {
+        let core = RadioPlayerCore.acquire()
+        core.restoreIfNeeded()
+        RadioPlayerCore.setRestoreProvider(StubRestoreProvider(RestoredPlayer(sources: list, currentIndex: 1)))
+        XCTAssertEqual(core.restoreIfNeeded().currentIndex, 1)
+    }
+
+    func testAssetArtworkIsResolvedToAFileAndHttpIsNot() throws {
+        RadioPlayerCore.setAssetPathResolver { "/files/\($0)" }
+        let core = RadioPlayerCore.acquire()
+        let snapshot = try core.setSources([
+            RadioSourceInfo(url: "https://a.example/s", artwork: "assets/a.png"),
+            RadioSourceInfo(url: "https://b.example/s", artwork: "https://art.example/b.png"),
+            RadioSourceInfo(url: "https://c.example/s"),
+        ])
+        XCTAssertEqual(snapshot.sources.map(\.artworkFilePath), ["/files/assets/a.png", nil, nil])
+    }
+
+    func testCoreCanBeFilledAndPlayedFromSwift() throws {
+        let core = RadioPlayerCore.acquire()
+        try core.setSources(list, initialIndex: 1)
+        XCTAssertEqual(try core.play(at: 2).status, .loading)
+        XCTAssertEqual(core.snapshot.currentIndex, 2)
+        XCTAssertEqual(core.pause().status, .paused)
+    }
+}
+
+@MainActor
+class BridgeSnapshotTests: XCTestCase {
+    override func tearDownWithError() throws {
+        try RadioPlayerCore.acquire().setSources([])
+    }
+
+    func testObserverSnapshotAndPigeonMessageCarryTheSameValues() throws {
+        let core = RadioPlayerCore.acquire()
+        try core.setSources([])
+        var observed: [RadioPlayerSnapshot] = []
+        let observation = core.observe { observed.append($0) }
+        try core.setSources([
+            RadioSourceInfo(url: "https://a.example/s", id: "a", title: "A", artwork: "https://art.example/a.png", headers: ["X": "1"]),
+            RadioSourceInfo(url: "not a url", title: "Broken"),
+        ], initialIndex: 1)
+        core.setVolume(0.25)
+        try core.play()
+        let last = try XCTUnwrap(observed.last)
+        XCTAssertEqual(last, core.snapshot)
+        for snapshot in observed {
+            let message = snapshot.message
+            XCTAssertEqual(message.status, PlaybackStatusMessage.from(snapshot.status))
+            XCTAssertEqual(message.sources.map(\.id), snapshot.sources.map(\.id))
+            XCTAssertEqual(message.sources.map(\.url), snapshot.sources.map(\.url))
+            XCTAssertEqual(message.sources.map(\.title), snapshot.sources.map(\.title))
+            XCTAssertEqual(message.sources.map(\.artwork), snapshot.sources.map(\.artwork))
+            XCTAssertEqual(message.sources.map(\.headers), snapshot.sources.map(\.headers))
+            XCTAssertEqual(message.currentIndex, snapshot.currentIndex.map(Int64.init))
+            XCTAssertEqual(message.nowPlayingTitle, snapshot.nowPlayingTitle)
+            XCTAssertEqual(message.volume, Double(snapshot.volume))
+            XCTAssertEqual(message.error?.message, snapshot.error?.message)
+        }
+        let message = last.message
+        XCTAssertEqual(message.status, .error)
+        XCTAssertEqual(message.currentIndex, 1)
+        XCTAssertEqual(message.volume, 0.25)
+        XCTAssertEqual(message.error?.code, .invalidSource)
+        XCTAssertEqual(message.sources.first?.headers, ["X": "1"])
+        withExtendedLifetime(observation) {}
+    }
+}
+
+class RestoreStoreTests: XCTestCase {
+    private func parse(_ json: String) -> RestoredPlayer? { RestoreStore.parse(Data(json.utf8)) }
+
+    func testValidFileGivesSourcesAndIndex() throws {
+        let restored = try XCTUnwrap(parse("""
+        {"version":1,"currentIndex":1,"sources":[
+          {"id":"a","url":"https://a.example/s","title":"A","artwork":"assets/a.png"},
+          {"id":"","url":"https://b.example/s"}]}
+        """))
+        XCTAssertEqual(restored.currentIndex, 1)
+        XCTAssertEqual(restored.sources, [
+            RadioSourceInfo(url: "https://a.example/s", id: "a", title: "A", artwork: "assets/a.png"),
+            RadioSourceInfo(url: "https://b.example/s"),
+        ])
+        XCTAssertEqual(restored.sources[1].id, "https://b.example/s")
+    }
+
+    func testCorruptFileIsNil() {
+        XCTAssertNil(parse("{not json"))
+        XCTAssertNil(parse("[]"))
+        XCTAssertNil(parse("{\"version\":1,\"sources\":[{\"url\":\"https://a.example/s\"}]}"))
+    }
+
+    func testWrongVersionIsNil() {
+        XCTAssertNil(parse("{\"version\":2,\"currentIndex\":0,\"sources\":[{\"url\":\"https://a.example/s\"}]}"))
+        XCTAssertNil(parse("{\"currentIndex\":0,\"sources\":[{\"url\":\"https://a.example/s\"}]}"))
+    }
+
+    func testEmptySourcesOrASourceWithoutAUrlIsNil() {
+        XCTAssertNil(parse("{\"version\":1,\"currentIndex\":0,\"sources\":[]}"))
+        XCTAssertNil(parse("{\"version\":1,\"currentIndex\":0,\"sources\":[{\"title\":\"A\"}]}"))
+    }
+
+    func testMissingFileIsNilAndAWrittenFileIsRead() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("frp-restore-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertNil(RestoreStore.read(from: directory))
+        let json = "{\"version\":1,\"currentIndex\":0,\"sources\":[{\"url\":\"https://a.example/s\"}]}"
+        try Data(json.utf8).write(to: directory.appendingPathComponent(RestoreStore.fileName))
+        XCTAssertEqual(RestoreStore.read(from: directory)?.sources.count, 1)
     }
 }

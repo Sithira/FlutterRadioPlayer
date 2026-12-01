@@ -1,4 +1,5 @@
 import AVFoundation
+import CarPlay
 import Flutter
 import MediaPlayer
 import UIKit
@@ -13,12 +14,23 @@ import flutter_radio_player_ios
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    RadioPlayerCore.setRestoreProvider(ExampleRestoreProvider())
+    RadioPlayerCore.setAssetPathResolver { asset in
+      Bundle.main.path(forResource: FlutterDartProject.lookupKey(forAsset: asset), ofType: nil)
+    }
+    CPNowPlayingTemplate.shared.isUpNextButtonEnabled = false
+    CPNowPlayingTemplate.shared.isAlbumArtistButtonEnabled = false
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "FrpTestHost") else { return }
+    FlutterMethodChannel(name: "frp_example_store", binaryMessenger: registrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "directory" else { return result(FlutterMethodNotImplemented) }
+        result(RestoreStore.directory()?.path)
+      }
     // Lets the conformance tests run a second engine against the shared player (C11).
     let channel = FlutterMethodChannel(name: "frp_test_host", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
