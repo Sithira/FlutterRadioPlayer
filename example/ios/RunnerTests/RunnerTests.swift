@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import UIKit
 import XCTest
 
 @testable import flutter_radio_player_ios
@@ -446,5 +447,218 @@ class AssetOptionsTests: XCTestCase {
     func testNoHeadersIsNil() {
         XCTAssertNil(assetOptions(url: url, headers: [:], allowUnsupported: false))
         XCTAssertNil(assetOptions(url: url, headers: [:], allowUnsupported: true))
+    }
+}
+
+private final class FakeFetch: ArtworkFetchTask {
+    let url: URL
+    let completion: @MainActor @Sendable (UIImage?) -> Void
+    private(set) var cancelled = false
+
+    init(url: URL, completion: @escaping @MainActor @Sendable (UIImage?) -> Void) {
+        self.url = url
+        self.completion = completion
+    }
+
+    func cancel() { cancelled = true }
+}
+
+private final class FakeFetcher: ArtworkFetching {
+    private(set) var fetches: [FakeFetch] = []
+
+    func fetch(_ url: URL, completion: @escaping @MainActor @Sendable (UIImage?) -> Void) -> any ArtworkFetchTask {
+        let fetch = FakeFetch(url: url, completion: completion)
+        fetches.append(fetch)
+        return fetch
+    }
+}
+
+private func solidImage(_ size: CGFloat) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image { context in
+        UIColor.red.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+    }
+}
+
+private func snapshot(
+    status: RadioPlaybackStatus = .playing,
+    sources: [RadioSourceInfo],
+    index: Int? = 0,
+    title: String? = nil
+) -> RadioPlayerSnapshot {
+    RadioPlayerSnapshot(status: status, sources: sources, currentIndex: index, nowPlayingTitle: title, volume: 1, error: nil)
+}
+
+class NowPlayingInfoTests: XCTestCase {
+    private let station = RadioSourceInfo(url: "https://a.example/s", title: "Station A")
+
+    func testRateIsOneOnlyWhilePlaying() throws {
+        for status in [RadioPlaybackStatus.idle, .loading, .playing, .paused, .error] {
+            let info = try XCTUnwrap(nowPlayingInfo(for: snapshot(status: status, sources: [station]), appName: "App", artwork: nil))
+            XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double, status == .playing ? 1 : 0, "\(status)")
+            XCTAssertEqual(info[MPNowPlayingInfoPropertyIsLiveStream] as? Bool, true)
+            XCTAssertEqual(info[MPMediaItemPropertyMediaType] as? UInt, MPMediaType.anyAudio.rawValue)
+            XCTAssertEqual(info[MPNowPlayingInfoPropertyMediaType] as? UInt, MPNowPlayingInfoMediaType.audio.rawValue)
+        }
+    }
+
+    func testTitleAndArtistFollowTheIcyTitleOrTheStation() throws {
+        let withIcy = try XCTUnwrap(nowPlayingInfo(for: snapshot(sources: [station], title: "Artist - Song"), appName: "App", artwork: nil))
+        XCTAssertEqual(withIcy[MPMediaItemPropertyTitle] as? String, "Artist - Song")
+        XCTAssertEqual(withIcy[MPMediaItemPropertyArtist] as? String, "Station A")
+
+        let without = try XCTUnwrap(nowPlayingInfo(for: snapshot(sources: [station]), appName: "App", artwork: nil))
+        XCTAssertEqual(without[MPMediaItemPropertyTitle] as? String, "Station A")
+        XCTAssertEqual(without[MPMediaItemPropertyArtist] as? String, "App")
+
+        let untitled = RadioSourceInfo(url: "https://b.example/s")
+        let bare = try XCTUnwrap(nowPlayingInfo(for: snapshot(sources: [untitled]), appName: "App", artwork: nil))
+        XCTAssertEqual(bare[MPMediaItemPropertyTitle] as? String, "App")
+        let bareIcy = try XCTUnwrap(nowPlayingInfo(for: snapshot(sources: [untitled], title: "T"), appName: "App", artwork: nil))
+        XCTAssertEqual(bareIcy[MPMediaItemPropertyArtist] as? String, "App")
+    }
+
+    func testIcyTitleIsDroppedOnError() throws {
+        let info = try XCTUnwrap(nowPlayingInfo(for: snapshot(status: .error, sources: [station], title: "Old"), appName: "App", artwork: nil))
+        XCTAssertEqual(info[MPMediaItemPropertyTitle] as? String, "Station A")
+    }
+
+    func testArtworkIsIncludedOnlyWhenGiven() throws {
+        let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: 1, height: 1)) { @Sendable _ in UIImage() }
+        XCTAssertNotNil(nowPlayingInfo(for: snapshot(sources: [station]), appName: "App", artwork: artwork)?[MPMediaItemPropertyArtwork])
+        XCTAssertNil(nowPlayingInfo(for: snapshot(sources: [station]), appName: "App", artwork: nil)?[MPMediaItemPropertyArtwork])
+    }
+
+    func testNoCurrentSourceGivesNoInfo() {
+        XCTAssertNil(nowPlayingInfo(for: snapshot(sources: [station], index: nil), appName: "App", artwork: nil))
+    }
+}
+
+@MainActor
+class NowPlayingPublisherTests: XCTestCase {
+    private var written: [[String: Any]?] = []
+    private let fetcher = FakeFetcher()
+    private lazy var publisher = NowPlayingPublisher(fetcher: fetcher, appName: "App") { [unowned self] in written.append($0) }
+
+    private func source(_ name: String, artwork: String? = nil) -> RadioSourceInfo {
+        RadioSourceInfo(url: "https://\(name).example/s", title: name, artwork: artwork)
+    }
+
+    private var lastInfo: [String: Any]? { written.last ?? nil }
+
+    private func artworkSize(_ info: [String: Any]?) -> CGSize? {
+        (info?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork)?.bounds.size
+    }
+
+    func testNothingIsWrittenBeforePlayIsRequested() {
+        publisher.render(snapshot(status: .paused, sources: [source("A", artwork: "https://art.example/a.png")]), active: false)
+        XCTAssertTrue(written.isEmpty)
+        XCTAssertTrue(fetcher.fetches.isEmpty)
+    }
+
+    func testBecomingInactiveClearsAndCancelsTheDownload() {
+        let list = [source("A", artwork: "https://art.example/a.png")]
+        publisher.render(snapshot(sources: list), active: true)
+        XCTAssertNotNil(lastInfo)
+        publisher.render(snapshot(status: .paused, sources: list), active: false)
+        XCTAssertEqual(written.count, 2)
+        XCTAssertNil(lastInfo)
+        XCTAssertTrue(fetcher.fetches[0].cancelled)
+    }
+
+    func testEmptySourcesClear() {
+        publisher.render(snapshot(sources: [source("A")]), active: true)
+        publisher.render(.idle, active: true)
+        XCTAssertNil(lastInfo)
+    }
+
+    func testStatusChangesRewriteTheRate() {
+        let list = [source("A")]
+        publisher.render(snapshot(status: .loading, sources: list), active: true)
+        XCTAssertEqual(lastInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+        publisher.render(snapshot(status: .playing, sources: list), active: true)
+        XCTAssertEqual(lastInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 1)
+        publisher.render(snapshot(status: .playing, sources: list), active: true)
+        XCTAssertEqual(written.count, 2)
+    }
+
+    func testSlowArtworkOfASourceThatWasLeftNeverAppearsOnTheLastOne() {
+        let a = source("A", artwork: "https://art.example/a.png")
+        let b = source("B", artwork: "https://art.example/b.png")
+        let c = source("C", artwork: "https://art.example/c.png")
+        let list = [a, b, c]
+        publisher.render(snapshot(sources: list, index: 0), active: true)
+        publisher.render(snapshot(sources: list, index: 1), active: true)
+        publisher.render(snapshot(sources: list, index: 2), active: true)
+        XCTAssertEqual(fetcher.fetches.map(\.url.lastPathComponent), ["a.png", "b.png", "c.png"])
+        XCTAssertTrue(fetcher.fetches[0].cancelled)
+        XCTAssertTrue(fetcher.fetches[1].cancelled)
+
+        fetcher.fetches[0].completion(solidImage(10))
+        fetcher.fetches[1].completion(solidImage(20))
+        XCTAssertNil(artworkSize(lastInfo))
+        fetcher.fetches[2].completion(solidImage(30))
+        XCTAssertEqual(artworkSize(lastInfo), CGSize(width: 30, height: 30))
+    }
+
+    func testReturningToAnArtworkStringIgnoresTheEarlierDownload() {
+        let a = source("A", artwork: "https://art.example/a.png")
+        let b = source("B")
+        publisher.render(snapshot(sources: [a, b], index: 0), active: true)
+        publisher.render(snapshot(sources: [a, b], index: 1), active: true)
+        publisher.render(snapshot(sources: [a, b], index: 0), active: true)
+        XCTAssertEqual(fetcher.fetches.count, 2)
+        fetcher.fetches[0].completion(solidImage(10))
+        XCTAssertNil(artworkSize(lastInfo))
+        fetcher.fetches[1].completion(solidImage(20))
+        XCTAssertEqual(artworkSize(lastInfo), CGSize(width: 20, height: 20))
+    }
+
+    func testSourceWithoutArtworkShowsNoneAfterOneWithArtwork() {
+        let a = source("A", artwork: "https://art.example/a.png")
+        let b = source("B")
+        publisher.render(snapshot(sources: [a, b], index: 0), active: true)
+        fetcher.fetches[0].completion(solidImage(10))
+        XCTAssertNotNil(artworkSize(lastInfo))
+        publisher.render(snapshot(sources: [a, b], index: 1), active: true)
+        XCTAssertNil(artworkSize(lastInfo))
+        XCTAssertEqual(lastInfo?[MPMediaItemPropertyTitle] as? String, "B")
+    }
+
+    func testCachedArtworkIsReusedWithoutAnotherDownload() {
+        let a = source("A", artwork: "https://art.example/a.png")
+        let b = source("B")
+        publisher.render(snapshot(sources: [a, b], index: 0), active: true)
+        fetcher.fetches[0].completion(solidImage(10))
+        publisher.render(snapshot(sources: [a, b], index: 1), active: true)
+        publisher.render(snapshot(sources: [a, b], index: 0), active: true)
+        XCTAssertEqual(fetcher.fetches.count, 1)
+        XCTAssertEqual(artworkSize(lastInfo), CGSize(width: 10, height: 10))
+    }
+
+    func testArtworkFileLoadsFromDiskWithoutDownloading() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("frp-artwork-\(UUID().uuidString).png")
+        try XCTUnwrap(solidImage(12).pngData()).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var asset = source("A", artwork: "assets/a.png")
+        asset.artworkFile = file.path
+        publisher.render(snapshot(sources: [asset]), active: true)
+        XCTAssertTrue(fetcher.fetches.isEmpty)
+        XCTAssertEqual(artworkSize(lastInfo), CGSize(width: 12, height: 12))
+    }
+
+    func testCoreClearsWhenStopped() throws {
+        let core = RadioPlayerCore.acquire()
+        try core.setSources([source("A")])
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
+        try core.play()
+        XCTAssertNotNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
+        core.stop()
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
+        try core.play()
+        try core.setSources([])
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
     }
 }

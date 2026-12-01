@@ -1,4 +1,5 @@
 import Flutter
+import MediaPlayer
 import UIKit
 import flutter_radio_player_ios
 
@@ -36,6 +37,8 @@ import flutter_radio_player_ios
         result(nil)
       case "coreExists":
         result(RadioPlayerCore.existing != nil)
+      case "playerNotification":
+        result(Self.playerNotification())
       case "destroySecondEngine":
         self.secondEngine?.destroyContext()
         self.secondEngine = nil
@@ -44,5 +47,20 @@ import flutter_radio_player_ios
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private static func playerNotification() -> [String: String?]? {
+    guard let info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return nil }
+    let title = info[MPMediaItemPropertyTitle] as? String
+    let artist = info[MPMediaItemPropertyArtist] as? String
+    return [
+      "title": title,
+      "text": artist,
+      "sessionTitle": title,
+      "sessionArtist": artist,
+      "hasArtwork": String(info[MPMediaItemPropertyArtwork] != nil),
+      "rate": (info[MPNowPlayingInfoPropertyPlaybackRate] as? Double).map { String($0) },
+      "isLiveStream": (info[MPNowPlayingInfoPropertyIsLiveStream] as? Bool).map { String($0) },
+    ]
   }
 }

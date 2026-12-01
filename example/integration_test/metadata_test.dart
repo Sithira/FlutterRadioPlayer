@@ -1,4 +1,3 @@
-
 import 'package:flutter/services.dart';
 import 'package:flutter_radio_player/flutter_radio_player.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,7 +58,7 @@ void main() {
     await server.close();
   });
 
-  group('Android metadata single owner', () {
+  group('metadata single owner', () {
     test(
       'the notification, the session and nowPlaying follow the ICY title',
       () async {
@@ -80,6 +79,7 @@ void main() {
         expect(surface['sessionArtist'], 'Station A');
         expect(surface['text'], 'Station A');
 
+        final requestsToA = server.requests.where((r) => r.path == '/a').length;
         server.setTitle('Artist Two - Song Two');
         final second = await _until(
           (s) => s.nowPlaying?.title == 'Artist Two - Song Two',
@@ -91,7 +91,10 @@ void main() {
               s['title'] == 'Artist Two - Song Two',
         );
         expect(surface['title'], 'Artist Two - Song Two');
-        expect(server.requests.where((r) => r.path == '/a'), hasLength(1));
+        expect(
+          server.requests.where((r) => r.path == '/a'),
+          hasLength(requestsToA),
+        );
 
         server.setTitle('');
         await player.next();

@@ -57,8 +57,8 @@ public final class RadioPlayerCore: NSObject {
     private var metadataOutput: AVPlayerItemMetadataOutput?
     private var sessionActive = false
     private var remoteCommandsRegistered = false
-    private var artwork: MPMediaItemArtwork?
-    private var artworkToken = 0
+    private let nowPlaying = NowPlayingPublisher()
+    private var nowPlayingActive = false
 
     private var observers: [UUID: @MainActor (RadioPlayerSnapshot) -> Void] = [:]
     private var lastSnapshot = RadioPlayerSnapshot.idle
@@ -92,18 +92,14 @@ public final class RadioPlayerCore: NSObject {
             old: sources, oldIndex: currentIndex, new: newSources, initialIndex: initialIndex,
             id: { $0.id }, sameStream: { $0.sameStream(as: $1) }
         )
-        let previous = currentSource
         sources = newSources
         currentIndex = selection.index
         if selection.index == nil {
             turnOff()
-        } else if selection.keepStream {
-            if previous?.title != currentSource?.title || previous?.artwork != currentSource?.artwork {
-                if item != nil { publishNowPlaying(reloadArtwork: previous?.artwork != currentSource?.artwork) }
-            }
-        } else {
+        } else if !selection.keepStream {
             closeStream()
             playIntent = false
+            nowPlayingActive = false
         }
         if autoPlay && !sources.isEmpty { startPlayback() }
         return commit()
@@ -203,6 +199,7 @@ public final class RadioPlayerCore: NSObject {
             return
         }
         playIntent = true
+        nowPlayingActive = true
         interrupted = false
         error = nil
         scheduler.reset()
@@ -285,7 +282,6 @@ public final class RadioPlayerCore: NSObject {
         probedFinite = nil
         pauseClock.resumed()
         player.replaceCurrentItem(with: item)
-        publishNowPlaying(reloadArtwork: true)
     }
 
     private func observeNotifications(of item: AVPlayerItem) {
@@ -348,6 +344,7 @@ public final class RadioPlayerCore: NSObject {
 
     private func turnOff() {
         playIntent = false
+        nowPlayingActive = false
         closeStream()
         deactivateSession()
     }
@@ -534,6 +531,7 @@ public final class RadioPlayerCore: NSObject {
         reconnecting = false
         playIntent = false
         discardItem()
+        nowPlayingTitle = nil
         error = failure
         commit()
     }
@@ -570,7 +568,6 @@ public final class RadioPlayerCore: NSObject {
     }
 
     private func timeControlChanged() {
-        updatePlaybackRate()
         evaluateStall()
         reconnectProgress()
         commit()
@@ -639,6 +636,8 @@ public final class RadioPlayerCore: NSObject {
             lastSnapshot = snapshot
             for observer in observers.values { observer(snapshot) }
         }
+        updateRemoteCommands()
+        nowPlaying.render(snapshot, active: nowPlayingActive)
         return snapshot
     }
 
@@ -658,9 +657,6 @@ public final class RadioPlayerCore: NSObject {
         guard sessionActive else { return }
         sessionActive = false
         unregisterRemoteCommands()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        artwork = nil
-        artworkToken += 1
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -723,58 +719,6 @@ public final class RadioPlayerCore: NSObject {
         previous()
         return .success
     }
-
-    private func publishNowPlaying(reloadArtwork: Bool) {
-        guard let source = currentSource else { return }
-        updateRemoteCommands()
-        let appName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String
-            ?? Bundle.main.infoDictionary?["CFBundleName"] as? String ?? ""
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: nowPlayingTitle ?? source.title ?? appName,
-            MPMediaItemPropertyArtist: nowPlayingTitle == nil ? appName : (source.title ?? appName),
-            MPNowPlayingInfoPropertyIsLiveStream: true,
-            MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? 1.0 : 0.0,
-        ]
-        if reloadArtwork {
-            artwork = nil
-            loadArtwork(for: source)
-        }
-        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
-
-    private func updatePlaybackRate() {
-        guard item != nil, var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-        info[MPNowPlayingInfoPropertyPlaybackRate] = player.timeControlStatus == .playing ? 1.0 : 0.0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
-
-    private func loadArtwork(for source: RadioSourceInfo) {
-        artworkToken += 1
-        let token = artworkToken
-        if let file = source.artworkFile {
-            if let image = UIImage(contentsOfFile: file) { setArtwork(image) }
-            return
-        }
-        guard let path = source.artwork, let url = playableURL(path) else { return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            guard let data, let image = UIImage(data: data) else { return }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.artworkToken == token else { return }
-                    self.setArtwork(image)
-                }
-            }
-        }.resume()
-    }
-
-    private func setArtwork(_ image: UIImage) {
-        let artwork = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
-        self.artwork = artwork
-        guard item != nil, var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-        info[MPMediaItemPropertyArtwork] = artwork
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
 }
 
 extension RadioPlayerCore: AVPlayerItemMetadataOutputPushDelegate {
@@ -787,7 +731,6 @@ extension RadioPlayerCore: AVPlayerItemMetadataOutputPushDelegate {
         MainActor.assumeIsolated {
             guard let title, output === self.metadataOutput, title != self.nowPlayingTitle else { return }
             self.nowPlayingTitle = title
-            self.publishNowPlaying(reloadArtwork: false)
             self.commit()
         }
     }
