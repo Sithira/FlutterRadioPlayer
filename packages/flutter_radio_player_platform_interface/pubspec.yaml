@@ -1,13 +1,13 @@
 name: flutter_radio_player_platform_interface
-description: A common platform interface for the flutter_radio_player plugin.
-version: 4.2.0
+description: "Common platform interface for flutter_radio_player: the player contract plus the shared state, station, option and error types."
+version: 5.0.0
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer
 issue_tracker: https://github.com/Sithira/FlutterRadioPlayer/issues
 
 environment:
-  sdk: '>=3.4.3 <4.0.0'
-  flutter: '>=3.3.0'
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
 
 dependencies:
   flutter:
@@ -17,4 +17,4 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^3.0.0
+  flutter_lints: ^6.0.0

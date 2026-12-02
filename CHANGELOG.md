@@ -1,3 +1,95 @@
+# 5.0.0
+
+The 5.0 API replaces the 4.x one. Read the [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50) before upgrading. All four packages are released at 5.0.0 and include everything from the 5.0.0-dev pre-releases.
+
+### Breaking
+
+* The API is rewritten, with no compatibility layer. The [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50) has a before and after for every change.
+  * `FlutterRadioPlayer.instance` is the only way to get the player. The public constructor and `dispose()` are removed. There is one player per process, shared by every Flutter engine.
+  * `initialize(sources, playWhenReady:)` becomes `setSources(sources, {initialIndex, autoPlay})`. `jumpToSourceAtIndex(i)` becomes `play(index: i)`. `nextSource()` and `previousSource()` become `next()` and `previous()`.
+  * `isPlayingStream`, `nowPlayingStream`, `volumeStream`, `getVolume()` and `VolumeInfo` are removed. Use `state`, `stateStream`, or the player as a `ValueListenable<RadioPlayerState>`.
+  * `RadioPlayerState` gains `sources`, `isPlaying`, `isLoading` and `isReconnecting`; `currentSource` is a getter and no longer a constructor parameter. `NowPlayingInfo.title` is non-null and gains `artist` and `song`.
+* Behaviour changes, each explained in the migration guide:
+  * The default volume is 1.0 (it was 0.5, and Android reset it on every `initialize`). Volume is clamped to 0.0-1.0.
+  * `next()` and `previous()` wrap around by default and keep the play state (iOS no longer starts playback). `play(index:)` always plays and throws a `RangeError` for an index outside the list.
+  * `setSources` opens no connection until playback is requested, and does not interrupt a playing station that is still in the list.
+  * After more than 30 seconds paused, `play()` reloads a live stream and resumes live.
+  * `playOrPause()` pauses while buffering, and `isPlaying` is true while loading on both platforms.
+  * Calls with no sources do nothing, silently. A source with an invalid URL gives an `invalidSource` error when played.
+  * `nowPlaying` is only the song title from the stream, never the station name.
+  * Playback failures are retried for five minutes by default, and every `RadioPlayerErrorCode` can now occur.
+* Requires Flutter 3.44 and Dart 3.12. Android needs minSdk 24 and Java 17; iOS needs iOS 15.
+
+### Added
+
+* `RadioPlayerBuilder`, and `FlutterRadioPlayer` as a `ValueListenable<RadioPlayerState>`.
+* `stop()` and `setOptions(RadioPlayerOptions)`, with the options `wrapAround`, `reconnect` (`ReconnectPolicy`), `android.stopOnTaskRemoved`, `android.notificationIcon`, `ios.allowUnsupportedHeaders` and `ios.longFormAudio`.
+* Reconnect with exponential backoff (1 s doubling to 30 s) for network, timeout, 5xx and unknown failures.
+* `RadioSource.id` and `RadioSource.headers`. Headers reach redirects and HLS segments on both platforms. On iOS only `User-Agent` and `Cookie` are sent unless `allowUnsupportedHeaders` is on.
+* `FakeRadioPlayer` in `package:flutter_radio_player/testing.dart` for widget tests.
+* Every command completes after the native player applied it, with `state` already up to date.
+* Android Auto: a "Stations" browse tree, tap to play, next and previous, and a cold start with the app closed. Opt-in through a manifest entry. See "Cars" in the [README](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md).
+* CarPlay: a Swift bridge for a host-written CarPlay scene, and an example scene delegate. The host adds the entitlement and the `Info.plist` scene.
+* A restore provider on each platform (`RadioPlayer.setRestoreProvider` in Kotlin, `RadioPlayerCore.setRestoreProvider` in Swift), so a car can start the player with the app closed. The plugin stores nothing.
+* A public native API for host code: `RadioPlayerClient` (Kotlin) and `RadioPlayerCore` (Swift).
+* A rewritten README and migration guide.
+
+### Fixed
+
+* Android: the media notification follows the ICY song title and no longer uses the launcher icon (a bundled monochrome icon is the default).
+* Android: the notification is removed on `stop()`, and `stopOnTaskRemoved: false` keeps playback going after the task is removed.
+* iOS: the song title comes only from the ICY `StreamTitle`, not from `StreamUrl`.
+* iOS: the audio session is activated when playback is requested instead of at launch, and deactivated on `stop()`.
+* iOS: audio interruptions and lost routes are followed, and the player is rebuilt after a media services reset.
+
+### Build
+
+* Dart 3.12, Flutter 3.44, Pigeon 30.0.4, `flutter_lints` 6.
+* Android: minSdk 24, Java 17, compileSdk 36, Media3 1.11.1 (pinned). `kotlin-android` and `buildscript` are gone from the plugin, so it builds with and without Flutter's built-in Kotlin. `WAKE_LOCK` is merged into the manifest.
+* iOS: iOS 15, and the Swift package depends on `FlutterFramework`. CocoaPods is still supported.
+* CI: floor and stable Flutter matrix, native API checks, integration suites on Android and iOS, and a check that the package README matches the root README.
+
+# 5.0.0-dev.2
+
+* **Breaking:** the 5.0 API replaces the 4.x one. There is no compatibility layer.
+  * `FlutterRadioPlayer.instance` is the only way to get the player; the public
+    constructor and `dispose()` are gone. One player per process, shared by every
+    Flutter engine.
+  * `setSources(sources, {initialIndex, autoPlay})` replaces `initialize`. It keeps
+    a playing station that is still in the list (matched by `RadioSource.id`) and
+    opens no connection until playback is requested.
+  * `play({index})` replaces `jumpToSourceAtIndex` and always plays;
+    `next()`/`previous()` replace `nextSource()`/`previousSource()` and keep the
+    play state. New `stop()` and `setOptions(RadioPlayerOptions)`.
+  * Every command completes after the native player applied it, with `state`
+    already updated. Only invalid arguments throw (`RangeError`, `ArgumentError`).
+  * `isPlayingStream`, `nowPlayingStream`, `volumeStream`, `getVolume()` and
+    `VolumeInfo` are removed; use `state`, `stateStream`, or the player as a
+    `ValueListenable`.
+  * `RadioPlayerState` gains `sources`, `isPlaying`, `isLoading` and
+    `isReconnecting`; `currentSource` is a getter. Default volume is 1.0.
+  * `RadioSource` gains `id` and `headers` (headers are not sent yet).
+    `NowPlayingInfo.title` is non-null and gains `artist`/`song`.
+* New `RadioPlayerBuilder` widget and `package:flutter_radio_player/testing.dart`
+  with `FakeRadioPlayer`.
+* Not in this pre-release yet: reconnect, per-source headers, live resume after a
+  long pause, and Android Auto / CarPlay.
+
+# 5.0.0-dev.1
+
+First 5.0 pre-release. Build requirements change; the Dart API and behaviour are the same as 4.2.0.
+
+* Requires Dart 3.12 and Flutter 3.44 or later.
+* Android: minSdk 24, Java 17, compileSdk 36. The plugin no longer applies the
+  Kotlin Gradle Plugin (`kotlin-android`) and has no `buildscript` of its own,
+  following Flutter's built-in Kotlin migration. It builds in apps that use
+  built-in Kotlin and in apps that still apply the Kotlin Gradle Plugin.
+* Android: Media3 1.11.1, pinned to that exact version.
+* iOS: iOS 15 or later. Apps created with Flutter 3.44 or earlier must raise the
+  Podfile `platform` and `IPHONEOS_DEPLOYMENT_TARGET` to 15.0.
+* iOS: the Swift package declares the `FlutterFramework` dependency. CocoaPods
+  stays supported.
+
 # 4.2.0
 
 * Added `FlutterRadioPlayer.instance`, `state` and `stateStream`. The state

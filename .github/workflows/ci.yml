@@ -2,62 +2,98 @@ name: CI
 
 on: [push, pull_request]
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_FLOOR: 3.44.x
+  FLUTTER_STABLE: 3.50.x
+
 jobs:
-  analyze-and-test:
+  analyze-test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        flutter: [floor, stable]
         package:
           - packages/flutter_radio_player
           - packages/flutter_radio_player_platform_interface
           - packages/flutter_radio_player_android
           - packages/flutter_radio_player_ios
-          - example
+        include:
+          - flutter: stable
+            package: example
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.x
-      - run: flutter pub get
+          flutter-version: ${{ matrix.flutter == 'floor' && env.FLUTTER_FLOOR || env.FLUTTER_STABLE }}
+      - name: pub get (floor skips examples, they need Flutter 3.47+)
+        run: flutter pub get ${{ matrix.flutter == 'floor' && '--no-example' || '' }}
         working-directory: ${{ matrix.package }}
-      - run: flutter analyze --no-fatal-warnings
+      - run: flutter analyze ${{ matrix.flutter == 'floor' && 'lib test' || '' }}
         working-directory: ${{ matrix.package }}
       - run: flutter test
         working-directory: ${{ matrix.package }}
 
-  build-android:
+  android-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.x
+          flutter-version: ${{ env.FLUTTER_STABLE }}
       - run: flutter pub get
         working-directory: example
-      - run: flutter build apk --debug --android-skip-build-dependency-validation
+      - run: flutter build apk --debug
         working-directory: example
+      - run: flutter build apk --release
+        working-directory: example
+      - run: ./gradlew :flutter_radio_player_android:testDebugUnitTest
+        working-directory: example/android
 
-  build-ios:
+  android-build-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_FLOOR }}
+      - run: flutter create --platforms=android --project-name scratch_app "$RUNNER_TEMP/scratch_app"
+      - run: |
+          for package in flutter_radio_player_platform_interface flutter_radio_player_android flutter_radio_player_ios; do
+            flutter pub add "override:$package:{\"path\":\"$GITHUB_WORKSPACE/packages/$package\"}"
+          done
+          flutter pub add flutter_radio_player --path "$GITHUB_WORKSPACE/packages/flutter_radio_player"
+        working-directory: ${{ runner.temp }}/scratch_app
+      - run: flutter build apk --debug
+        working-directory: ${{ runner.temp }}/scratch_app
+
+  ios-build:
     runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
-        package-manager:
-          - swiftpm
-          - cocoapods
+        package-manager: [swiftpm, cocoapods]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.x
+          flutter-version: ${{ env.FLUTTER_STABLE }}
       - run: flutter config --enable-swift-package-manager
         if: matrix.package-manager == 'swiftpm'
       - run: flutter config --no-enable-swift-package-manager
@@ -67,34 +103,134 @@ jobs:
       - run: flutter build ios --simulator --no-codesign
         working-directory: example
 
-  build-flutter-350:
-    runs-on: ${{ matrix.os }}
-    continue-on-error: true
+  pigeon-fresh:
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            build: flutter build apk --debug
-          - os: macos-latest
-            build: flutter build ios --simulator --no-codesign
+        package:
+          - packages/flutter_radio_player_android
+          - packages/flutter_radio_player_ios
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        if: runner.os == 'Linux'
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - run: flutter pub get
+        working-directory: ${{ matrix.package }}
+      - run: dart run pigeon --input pigeons/messages.dart
+        working-directory: ${{ matrix.package }}
+      - run: git diff --exit-code
+
+  readme-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - run: dart tool/sync_readme.dart
+      - name: package README matches the root README (run dart tool/sync_readme.dart)
+        run: git diff --exit-code packages/flutter_radio_player/README.md
+
+  native-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.50.0
-      - run: flutter create --platforms=android,ios --project-name scratch_app "$RUNNER_TEMP/scratch_app"
-      - run: |
-          for package in flutter_radio_player_platform_interface flutter_radio_player_android flutter_radio_player_ios; do
-            flutter pub add "override:$package:{\"path\":\"$GITHUB_WORKSPACE/packages/$package\"}"
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - name: Core files do not import Flutter
+        run: |
+          if grep -rnE '^import io\.flutter' packages/flutter_radio_player_android/android/src/main/kotlin/me/sithiramunasinghe/flutter/flutter_radio_player/core; then exit 1; fi
+          if grep -rnE '^(@preconcurrency |internal |public )?import Flutter' packages/flutter_radio_player_ios/ios/flutter_radio_player_ios/Sources/flutter_radio_player_ios/core; then exit 1; fi
+      - run: flutter pub get
+        working-directory: example
+      - run: flutter build apk --debug --config-only
+        working-directory: example
+      - name: Android core declares visibility and return types (explicit API)
+        run: |
+          set -o pipefail
+          ./gradlew -PfrpAbiCheck :flutter_radio_player_android:compileDebugKotlin 2>&1 | tee build.log
+          if grep -E '^w: .*/core/.*(explicit API|Visibility must be specified|Return type must be specified)' build.log; then exit 1; fi
+        working-directory: example/android
+      - name: Android core public ABI matches api/flutter_radio_player_android.api
+        run: packages/flutter_radio_player_android/android/abi.sh check
+
+  conformance-android:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: flutter pub get
+        working-directory: example
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          working-directory: example
+          script: >-
+            flutter test
+            integration_test/conformance_test.dart
+            integration_test/reconnect_test.dart
+            integration_test/metadata_test.dart
+            integration_test/live_resume_test.dart
+            integration_test/source_handling_test.dart
+
+  conformance-ios:
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_STABLE }}
+      - run: flutter pub get
+        working-directory: example
+      - name: Boot an iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+      - name: Run the integration suites (an attempt that hangs is killed and retried once)
+        working-directory: example
+        run: |
+          suites="integration_test/conformance_test.dart integration_test/reconnect_test.dart integration_test/metadata_test.dart integration_test/live_resume_test.dart integration_test/source_handling_test.dart"
+          for attempt in 1 2; do
+            perl -e 'alarm shift; exec @ARGV' 2100 flutter test $suites -d "$SIMULATOR_UDID" && exit 0
+            status=$?
+            [ "$status" -ne 142 ] && exit "$status"
+            echo "::warning::attempt $attempt hung for 35 minutes and was killed"
+            pkill -f "flutter_tools" || true
+            xcrun simctl shutdown "$SIMULATOR_UDID" || true
+            xcrun simctl boot "$SIMULATOR_UDID"
+            xcrun simctl bootstatus "$SIMULATOR_UDID" -b
           done
-          flutter pub add flutter_radio_player --path "$GITHUB_WORKSPACE/packages/flutter_radio_player"
-        working-directory: ${{ runner.temp }}/scratch_app
-      - run: ${{ matrix.build }}
-        working-directory: ${{ runner.temp }}/scratch_app
+          exit 1

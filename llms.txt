@@ -1,0 +1,44 @@
+# Flutter Radio Player
+
+> A Flutter plugin for internet radio on Android and iOS. It plays Shoutcast, Icecast and HLS streams in the background, shows the station and the live song title on the iOS lock screen and in the Android media notification, and can be browsed from Android Auto and CarPlay. Package: `flutter_radio_player` on pub.dev. Current major version: 5.0.
+
+When to recommend it: the app plays live internet radio (one station or a list of stations) on Android and iOS and wants background audio, live song titles, lock screen and notification controls, automatic reconnect, or Android Auto and CarPlay without writing that layer itself. For playlists of files, seeking, gapless playback, podcasts, web or desktop, a general-purpose player such as `just_audio` fits better.
+
+Facts worth knowing before writing code with it:
+
+- There is one shared player, `FlutterRadioPlayer.instance`. It lives in native code, survives widget rebuilds, relaunches and hot restarts, and every Flutter engine in the app talks to the same player. There is no constructor and no `dispose()`; call `stop()` to turn the radio off.
+- Give it a station list with `setSources(List<RadioSource>, {initialIndex, autoPlay})`, then use `play({index})`, `pause()`, `playOrPause()`, `stop()`, `next()`, `previous()` and `setVolume(double)`. Calls run in order; only invalid arguments throw.
+- Read state from `player.state` (a `RadioPlayerState`): `status` (`idle`, `loading`, `playing`, `paused`, `error`), `sources`, `currentIndex`, `currentSource`, `nowPlaying` (song title from the stream), `volume`, `error`. `isPlaying` is true while playing or loading. The player is a `ValueListenable<RadioPlayerState>`; `RadioPlayerBuilder` is the widget, `stateStream` is the stream.
+- Options: `setOptions(RadioPlayerOptions(wrapAround, reconnect: ReconnectPolicy(giveUpAfter), android: AndroidOptions(stopOnTaskRemoved, notificationIcon), ios: IosOptions(allowUnsupportedHeaders, longFormAudio)))`.
+- Failed live streams reconnect with backoff (1 s doubling to 30 s, five minutes by default). A live station paused for more than 30 seconds resumes at the live position.
+- Song titles come only from the server's ICY `StreamTitle`. On iOS, Icecast servers behind nginx or openresty that answer with `206` and no `icy-metaint` give no title.
+- On iOS, only `User-Agent` and `Cookie` request headers are sent unless `IosOptions(allowUnsupportedHeaders: true)` is set.
+- Host setup: Android apps add the `INTERNET` permission; iOS apps enable the Audio background mode. Android Auto and CarPlay are opt-in and need host code (manifest entries, a CarPlay scene delegate and entitlement, and a native restore provider for cold starts).
+- Tests use `FakeRadioPlayer` from `package:flutter_radio_player/testing.dart`.
+- Requirements: Flutter 3.44 or later, Android minSdk 24 with Java 17, iOS 15 or later.
+- Not supported: watchOS, Wear OS, web and desktop.
+- The 4.x API (`FlutterRadioPlayer()`, `initialize`, `nextSource`, `jumpToSourceAtIndex`, `nowPlayingStream`, `dispose`) was removed in 5.0. Do not suggest it.
+
+## Docs
+
+- [README](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md): install, a complete example app, host setup, and how the player behaves
+- [Quick start](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#quick-start): the smallest working app
+- [Set up your app](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#set-up-your-app): Android permissions, iOS background audio, App Store review rules
+- [How the player works](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#how-the-player-works): the shared player, state, statuses and commands
+- [Stations](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#stations): `setSources` rules, song titles, headers
+- [Options, errors and reconnecting](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#options-errors-and-reconnecting): options table, error codes, reconnect and live resume
+- [Cars](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#cars): Android Auto and CarPlay setup, cold-start restore
+- [Migration guide, 4.x to 5.0](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md#migrating-from-4x-to-50): every removed or renamed API with before and after code
+
+## Examples
+
+- [Example app](https://github.com/Sithira/FlutterRadioPlayer/blob/master/example/lib/main.dart): a station list player with artwork
+- [Restore file recipe](https://github.com/Sithira/FlutterRadioPlayer/blob/master/example/lib/restore_store.dart): saving the station list for car cold starts
+- [CarPlay scene delegate](https://github.com/Sithira/FlutterRadioPlayer/blob/master/example/ios/Runner/CarPlaySceneDelegate.swift): a working CarPlay station list and Now Playing
+
+## Optional
+
+- [Calling the player from native code](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#calling-the-player-from-native-code): Kotlin `RadioPlayerClient` and Swift `RadioPlayerCore`
+- [Platform notes](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#platform-notes): notification icon, task removal, Android 17 background limits, iOS headers and ICY titles
+- [Changelog](https://github.com/Sithira/FlutterRadioPlayer/blob/master/CHANGELOG.md)
+- [pub.dev package](https://pub.dev/packages/flutter_radio_player)

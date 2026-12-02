@@ -6,9 +6,11 @@ import 'package:pigeon/pigeon.dart';
       'ios/flutter_radio_player_ios/Sources/flutter_radio_player_ios/Messages.g.swift',
 ))
 class RadioSourceMessage {
+  late String id;
   late String url;
   late String? title;
   late String? artwork;
+  late Map<String, String> headers;
 }
 
 enum PlaybackStatusMessage { idle, loading, playing, paused, error }
@@ -30,36 +32,46 @@ class RadioPlayerErrorMessage {
 
 class RadioPlayerStateMessage {
   late PlaybackStatusMessage status;
+  late List<RadioSourceMessage>? sources;
   late int? currentIndex;
   late String? nowPlayingTitle;
   late double volume;
   late RadioPlayerErrorMessage? error;
 }
 
+class RadioPlayerOptionsMessage {
+  late bool wrapAround;
+  late int reconnectGiveUpAfterMillis;
+  late bool androidStopOnTaskRemoved;
+  late String? androidNotificationIcon;
+  late bool iosAllowUnsupportedHeaders;
+  late bool iosLongFormAudio;
+}
+
 @HostApi()
 abstract class RadioPlayerHostApi {
-  @async
-  void initialize(List<RadioSourceMessage> sources, bool playWhenReady);
-  @async
-  void play();
-  @async
-  void pause();
-  @async
-  void playOrPause();
-  @async
-  void setVolume(double volume);
-  @async
-  double getVolume();
-  @async
-  void nextSource();
-  @async
-  void previousSource();
-  @async
-  void jumpToSourceAtIndex(int index);
-  @async
-  void dispose();
-  @async
-  RadioPlayerStateMessage getState();
+  @asyncCallback
+  RadioPlayerStateMessage setSources(
+    List<RadioSourceMessage> sources,
+    int? initialIndex,
+    bool autoPlay,
+  );
+  @asyncCallback
+  RadioPlayerStateMessage setOptions(RadioPlayerOptionsMessage options);
+  @asyncCallback
+  RadioPlayerStateMessage play(int? index);
+  @asyncCallback
+  RadioPlayerStateMessage pause();
+  @asyncCallback
+  RadioPlayerStateMessage playOrPause();
+  @asyncCallback
+  RadioPlayerStateMessage stop();
+  @asyncCallback
+  RadioPlayerStateMessage next();
+  @asyncCallback
+  RadioPlayerStateMessage previous();
+  @asyncCallback
+  RadioPlayerStateMessage setVolume(double volume);
 }
 
 @EventChannelApi()
