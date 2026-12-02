@@ -44,7 +44,7 @@ Pick any Android phone or emulator (API 24+) or iPhone or simulator (iOS 15+). T
 | Saving the station list so a car can start the radio from cold | [`lib/restore_store.dart`](lib/restore_store.dart) |
 | Android host: restore provider and a native Kotlin player sample | [`android/app/src/main/kotlin/…/`](android/app/src/main/kotlin/me/sithiramunasinghe/flutter/flutter_radio_player_example/) |
 | Android manifest with the Android Auto entries | [`android/app/src/main/AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml) |
-| iOS host: restore provider, asset artwork, CarPlay scene | [`ios/Runner/AppDelegate.swift`](ios/Runner/AppDelegate.swift), [`CarPlaySceneDelegate.swift`](ios/Runner/CarPlaySceneDelegate.swift), [`RestoreStore.swift`](ios/Runner/RestoreStore.swift) |
+| iOS host: restore provider, asset artwork lookup, CarPlay scene | [`ios/Runner/AppDelegate.swift`](ios/Runner/AppDelegate.swift), [`CarPlaySceneDelegate.swift`](ios/Runner/CarPlaySceneDelegate.swift), [`RestoreStore.swift`](ios/Runner/RestoreStore.swift) |
 | A native Swift player sample | [`ios/Runner/HostPlayerSample.swift`](ios/Runner/HostPlayerSample.swift) |
 | Device tests | [`integration_test/`](integration_test/) |
 
