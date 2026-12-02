@@ -1,6 +1,6 @@
 name: flutter_radio_player_platform_interface
 description: "Common platform interface for flutter_radio_player: the player contract plus the shared state, station, option and error types."
-version: 5.0.0-dev.2
+version: 5.0.0
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer
 issue_tracker: https://github.com/Sithira/FlutterRadioPlayer/issues

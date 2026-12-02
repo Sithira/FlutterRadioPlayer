@@ -1,6 +1,6 @@
 name: flutter_radio_player
 description: "Internet radio for Flutter: Shoutcast, Icecast and HLS streams with live song titles, background playback, lock screen and notification controls, Android Auto and CarPlay."
-version: 5.0.0-dev.2
+version: 5.0.0
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer
 issue_tracker: https://github.com/Sithira/FlutterRadioPlayer/issues
@@ -26,9 +26,9 @@ flutter:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_radio_player_platform_interface: ^5.0.0-dev.2
-  flutter_radio_player_android: ^5.0.0-dev.2
-  flutter_radio_player_ios: ^5.0.0-dev.2
+  flutter_radio_player_platform_interface: ^5.0.0
+  flutter_radio_player_android: ^5.0.0
+  flutter_radio_player_ios: ^5.0.0
 
 dev_dependencies:
   flutter_test:
