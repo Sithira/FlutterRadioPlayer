@@ -4,6 +4,24 @@ version: 5.0.0
 homepage: https://github.com/Sithira/FlutterRadioPlayer
 repository: https://github.com/Sithira/FlutterRadioPlayer
 issue_tracker: https://github.com/Sithira/FlutterRadioPlayer/issues
+screenshots:
+  - description: The example app on iOS
+    path: screenshots/ios-player.png
+  - description: iOS lock screen with the station and live song title
+    path: screenshots/ios-lock-screen.png
+  - description: The example app on Android
+    path: screenshots/android-player.png
+  - description: Android media notification with the station and live song title
+    path: screenshots/android-notification.png
+  - description: CarPlay station list
+    path: screenshots/carplay-stations.png
+  - description: CarPlay Now Playing
+    path: screenshots/carplay-now-playing.png
+  - description: Android Auto station list
+    path: screenshots/android-auto-stations.png
+  - description: Android Auto Now Playing
+    path: screenshots/android-auto-now-playing.png
+
 topics:
   - radio
   - audio

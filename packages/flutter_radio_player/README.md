@@ -1,32 +1,69 @@
 <!-- Generated from the root README.md by tool/sync_readme.dart. Edit the root README and run the script. -->
 
-<p align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/flutter_radio_player_logo.png" alt="The Flutter Radio Player mascot: a friendly purple radio with an antenna" width="480"></p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/flutter_radio_player_logo.png" alt="The Flutter Radio Player mascot: a friendly purple radio with an antenna" width="420">
+</p>
 
-# Flutter Radio Player
+<h1 align="center">Flutter Radio Player</h1>
 
-[![Pub Version](https://img.shields.io/pub/v/flutter_radio_player)](https://pub.dev/packages/flutter_radio_player)
-[![Pub Likes](https://img.shields.io/pub/likes/flutter_radio_player)](https://pub.dev/packages/flutter_radio_player)
-[![Pub Points](https://img.shields.io/pub/points/flutter_radio_player)](https://pub.dev/packages/flutter_radio_player)
-[![CI](https://github.com/Sithira/FlutterRadioPlayer/actions/workflows/ci.yml/badge.svg)](https://github.com/Sithira/FlutterRadioPlayer/actions/workflows/ci.yml)
+<p align="center">
+  <b>Internet radio for Flutter that just keeps playing.</b><br>
+  Background audio, live song titles, lock screen and notification controls, reconnects on bad networks, and Android Auto and CarPlay, from one shared player.
+</p>
 
-Play internet radio in a Flutter app. The audio keeps playing in the background, the lock screen (iOS) and the media notification (Android) show the station and the current song, and the same player can be browsed from Android Auto and CarPlay if you opt in.
+<p align="center">
+  <a href="https://pub.dev/packages/flutter_radio_player"><img src="https://img.shields.io/pub/v/flutter_radio_player" alt="Pub version"></a>
+  <a href="https://pub.dev/packages/flutter_radio_player/score"><img src="https://img.shields.io/pub/points/flutter_radio_player" alt="Pub points"></a>
+  <a href="https://pub.dev/packages/flutter_radio_player"><img src="https://img.shields.io/pub/likes/flutter_radio_player" alt="Pub likes"></a>
+  <a href="https://github.com/Sithira/FlutterRadioPlayer/actions/workflows/ci.yml"><img src="https://github.com/Sithira/FlutterRadioPlayer/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-6f42c1" alt="Platforms: Android and iOS">
+  <a href="https://github.com/Sithira/FlutterRadioPlayer/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-<table>
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#set-up-your-app">Setup</a> ·
+  <a href="#how-the-player-works">Guide</a> ·
+  <a href="#cars">Android Auto &amp; CarPlay</a> ·
+  <a href="#api-summary">API</a> ·
+  <a href="https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md">Upgrading from 4.x</a>
+</p>
+
+<table align="center">
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/ios-player.png" alt="The example app on iOS: a station list with a play button and the current song" width="200"></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/ios-lock-screen.png" alt="The iOS lock screen showing the station, the song title and playback controls" width="200"></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/android-player.png" alt="The example app on Android: a station list with a play button and the current song" width="200"></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/android-notification.png" alt="The Android media notification showing the station, the song title and playback controls" width="200"></td>
-  </tr>
-  <tr>
-    <td align="center">Example app, iOS</td>
-    <td align="center">iOS lock screen</td>
-    <td align="center">Example app, Android</td>
-    <td align="center">Android media notification</td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/ios-player.png" alt="The example app on iOS: a station list with a play button and the current song" width="180"><br><sub>iOS app</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/ios-lock-screen.png" alt="The iOS lock screen showing the station, the song title and playback controls" width="180"><br><sub>iOS lock screen</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/android-player.png" alt="The example app on Android: a station list with a play button and the current song" width="180"><br><sub>Android app</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/android-notification.png" alt="The Android media notification showing the station, the song title and playback controls" width="180"><br><sub>Android notification</sub></td>
   </tr>
 </table>
 
-If you are coming from 4.x, read the [migration guide](https://github.com/Sithira/FlutterRadioPlayer/blob/master/MIGRATION.md) first. The API changed and there is no compatibility layer.
+<table align="center">
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/carplay-now-playing.png" alt="CarPlay Now Playing screen with the station and song title" width="360"><br><sub>CarPlay</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/android-auto-now-playing.png" alt="Android Auto Now Playing screen with the station and song title" width="360"><br><sub>Android Auto</sub></td>
+  </tr>
+</table>
+
+## Why Flutter Radio Player
+
+A general audio player can play a stream URL. A radio app needs the layer around it: the notification, the song title, what happens when the signal drops in a tunnel, what the car shows. That layer is the part this plugin gives you, built for live streams only.
+
+| | |
+|---|---|
+| 📻 **Made for live radio** | Shoutcast, Icecast and HLS. Hand it a station list and call `play()`. |
+| 🎵 **Song titles, everywhere** | The live `StreamTitle` from the stream shows up in your UI, on the lock screen and in the notification. No parsing on your side. |
+| 🔁 **Survives bad networks** | A dropped stream reconnects on its own with backoff, and your UI knows it is reconnecting. A wrong URL fails right away instead of retrying forever. |
+| ⏩ **Back to live after a pause** | Pause for more than 30 seconds and `play()` jumps to the live broadcast, not to stale audio from minutes ago. |
+| 🚗 **Android Auto and CarPlay** | Both browse the same station list and control the same player. A driver can start the radio from the car with your app closed. |
+| 🧩 **One player, no lifecycle bugs** | The player lives in native code. Rebuilds, hot restarts and relaunches don't stop it, and every Flutter engine shares it. Nothing to create, nothing to dispose. |
+| 🧪 **Easy to test** | One immutable state object, a `RadioPlayerBuilder` widget, and a `FakeRadioPlayer` for widget tests. |
+| 🛠️ **Native APIs included** | Kotlin and Swift APIs for host code that needs the player without Flutter, like a CarPlay scene. |
+
+Under the hood it is Media3 on Android and AVFoundation on iOS, with type-safe channels generated by Pigeon. MIT licensed, free for commercial apps.
+
+Need playlists of files, seeking, gapless playback or desktop and web? A general-purpose player such as [just_audio](https://pub.dev/packages/just_audio) is the better fit. This plugin does one thing: radio.
 
 ## Install
 
@@ -38,9 +75,9 @@ You need Flutter 3.44 (Dart 3.12) or later, Android with minSdk 24 and Java 17, 
 
 Before the first station plays you have to set up two things in the host app: the Android manifest and the iOS background mode. They take a few minutes; see [Set up your app](#set-up-your-app).
 
-## Play a station
+## Quick start
 
-This is a complete app: a list of stations, a play/pause button, a progress bar while the stream connects, and the current song.
+This is a complete app: a list of stations, a play/pause button, a progress bar while the stream connects, and the current song. The two stations are real public streams, so after the [setup](#set-up-your-app) you can paste it into `main.dart` and hear music.
 
 ```dart
 import 'package:flutter/material.dart';
@@ -51,8 +88,8 @@ final player = FlutterRadioPlayer.instance;
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   player.setSources(const [
-    RadioSource(url: 'https://example.com/chill.mp3', title: 'Chillout'),
-    RadioSource(url: 'https://example.com/jazz.aac', title: 'Jazz FM'),
+    RadioSource(url: 'https://s2-webradio.antenne.de/chillout?icy=https', title: 'Chillout Antenne'),
+    RadioSource(url: 'https://s2-webradio.antenne.de/80er-kulthits?icy=https', title: '80er Kulthits'),
   ]);
   runApp(const MaterialApp(home: Scaffold(body: SafeArea(child: RadioScreen()))));
 }
@@ -516,16 +553,16 @@ What was tested: Android Auto in the Desktop Head Unit, on a Pixel 6 with Androi
 
 <table>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/android-auto-stations.png" alt="Android Auto showing the Stations list with station logos" width="320"></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/android-auto-now-playing.png" alt="Android Auto Now Playing screen with the station and song title" width="320"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/android-auto-stations.png" alt="Android Auto showing the Stations list with station logos" width="320"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/android-auto-now-playing.png" alt="Android Auto Now Playing screen with the station and song title" width="320"></td>
   </tr>
   <tr>
     <td align="center">Android Auto: stations</td>
     <td align="center">Android Auto: now playing</td>
   </tr>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/carplay-stations.png" alt="CarPlay showing the Stations list with station logos" width="320"></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/screenshots/carplay-now-playing.png" alt="CarPlay Now Playing screen with the station and song title" width="320"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/carplay-stations.png" alt="CarPlay showing the Stations list with station logos" width="320"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Sithira/FlutterRadioPlayer/master/packages/flutter_radio_player/screenshots/carplay-now-playing.png" alt="CarPlay Now Playing screen with the station and song title" width="320"></td>
   </tr>
   <tr>
     <td align="center">CarPlay: stations</td>

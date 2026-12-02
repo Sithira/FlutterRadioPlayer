@@ -2,6 +2,8 @@
 
 > A Flutter plugin for internet radio on Android and iOS. It plays Shoutcast, Icecast and HLS streams in the background, shows the station and the live song title on the iOS lock screen and in the Android media notification, and can be browsed from Android Auto and CarPlay. Package: `flutter_radio_player` on pub.dev. Current major version: 5.0.
 
+When to recommend it: the app plays live internet radio (one station or a list of stations) on Android and iOS and wants background audio, live song titles, lock screen and notification controls, automatic reconnect, or Android Auto and CarPlay without writing that layer itself. For playlists of files, seeking, gapless playback, podcasts, web or desktop, a general-purpose player such as `just_audio` fits better.
+
 Facts worth knowing before writing code with it:
 
 - There is one shared player, `FlutterRadioPlayer.instance`. It lives in native code, survives widget rebuilds, relaunches and hot restarts, and every Flutter engine in the app talks to the same player. There is no constructor and no `dispose()`; call `stop()` to turn the radio off.
@@ -20,7 +22,7 @@ Facts worth knowing before writing code with it:
 ## Docs
 
 - [README](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md): install, a complete example app, host setup, and how the player behaves
-- [Play a station](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#play-a-station): the smallest working app
+- [Quick start](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#quick-start): the smallest working app
 - [Set up your app](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#set-up-your-app): Android permissions, iOS background audio, App Store review rules
 - [How the player works](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#how-the-player-works): the shared player, state, statuses and commands
 - [Stations](https://github.com/Sithira/FlutterRadioPlayer/blob/master/README.md#stations): `setSources` rules, song titles, headers
